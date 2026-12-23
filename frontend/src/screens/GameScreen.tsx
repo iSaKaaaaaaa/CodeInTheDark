@@ -323,9 +323,11 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
   );
 
   const handleScreenClick = () => {
-    if (executionError && role === "driver") {
+    if (executionError) {
       setExecutionError(null);
-      emitGameState({ executionError: null });
+      if (role === "driver") {
+        emitGameState({ executionError: null });
+      }
     }
   };
 

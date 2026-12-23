@@ -8,6 +8,7 @@ dist/
 .impeccable/
 test_*.png
 logs/
+docs/
 
 # บล็อกไฟล์ .md ทั้งหมด (เช่น ไฟล์สรุปโค้ดส่วนตัว)
 *.md

@@ -166,6 +166,7 @@ export function useGameMovement({
 
     let runSuccess = false;
     let runFailReason: string | null = null;
+    let latestError: string | null = null;
 
     let currentX = playerX;
     let currentY = playerY;
@@ -203,22 +204,24 @@ export function useGameMovement({
         setPlayerY(currentY);
       } else if (isWall(nextX, nextY)) {
         runFailReason = "hit_wall";
-        setExecutionError("Hit The Wall");
+        latestError = "Hit The Wall";
+        setExecutionError(latestError);
         if (socket && !isPractice) {
           socket.emit("obstacle_hit", { type: "wall", x: nextX, y: nextY, playerName: username });
         }
-        emitGameState({ playerX: currentX, playerY: currentY, direction: currentDirection, executionError: "Hit The Wall" });
+        emitGameState({ playerX: currentX, playerY: currentY, direction: currentDirection, executionError: latestError });
         workspaceRef.current.highlightBlock(null);
         if (socket) socket.emit("highlight_block", null);
         await sleep(350);
         break;
       } else if (isRock(nextX, nextY)) {
         runFailReason = "hit_rock";
-        setExecutionError("Hit The Rock");
+        latestError = "Hit The Rock";
+        setExecutionError(latestError);
         if (socket && !isPractice) {
           socket.emit("obstacle_hit", { type: "rock", x: nextX, y: nextY, playerName: username });
         }
-        emitGameState({ playerX: currentX, playerY: currentY, direction: currentDirection, executionError: "Hit The Rock" });
+        emitGameState({ playerX: currentX, playerY: currentY, direction: currentDirection, executionError: latestError });
         workspaceRef.current.highlightBlock(null);
         if (socket) socket.emit("highlight_block", null);
         await sleep(350);
@@ -229,11 +232,12 @@ export function useGameMovement({
 
       if (isSpike(currentX, currentY)) {
         runFailReason = "hit_spike";
-        setExecutionError("Hit The Spike");
+        latestError = "Hit The Spike";
+        setExecutionError(latestError);
         if (socket && !isPractice) {
           socket.emit("obstacle_hit", { type: "spike", x: currentX, y: currentY, playerName: username });
         }
-        emitGameState({ playerX: currentX, playerY: currentY, direction: currentDirection, executionError: "Hit The Spike" });
+        emitGameState({ playerX: currentX, playerY: currentY, direction: currentDirection, executionError: latestError });
         await sleep(350);
 
         const targetIndex = Math.max(0, pathHistory.length - 2);
@@ -245,7 +249,7 @@ export function useGameMovement({
         setPlayerX(currentX);
         setPlayerY(currentY);
         setDirection(currentDirection);
-        emitGameState({ playerX: currentX, playerY: currentY, direction: currentDirection });
+        emitGameState({ playerX: currentX, playerY: currentY, direction: currentDirection, executionError: latestError });
         workspaceRef.current.highlightBlock(null);
         if (socket) socket.emit("highlight_block", null);
         await sleep(350);
@@ -254,11 +258,12 @@ export function useGameMovement({
 
       if (isTrap(currentX, currentY)) {
         runFailReason = "fell_in_trap";
-        setExecutionError("Fall In Trap");
+        latestError = "Fall In Trap";
+        setExecutionError(latestError);
         if (socket && !isPractice) {
           socket.emit("obstacle_hit", { type: "trap", x: currentX, y: currentY, playerName: username });
         }
-        emitGameState({ playerX: currentX, playerY: currentY, direction: currentDirection, executionError: "Fall In Trap" });
+        emitGameState({ playerX: currentX, playerY: currentY, direction: currentDirection, executionError: latestError });
         await sleep(350);
 
         currentX = START.x;
@@ -267,7 +272,7 @@ export function useGameMovement({
         setPlayerX(currentX);
         setPlayerY(currentY);
         setDirection(currentDirection);
-        emitGameState({ playerX: currentX, playerY: currentY, direction: currentDirection });
+        emitGameState({ playerX: currentX, playerY: currentY, direction: currentDirection, executionError: latestError });
         workspaceRef.current.highlightBlock(null);
         if (socket) socket.emit("highlight_block", null);
         await sleep(350);
@@ -349,11 +354,13 @@ export function useGameMovement({
       emitGameState({
         playerX: currentX, playerY: currentY, direction: currentDirection,
         isLose: true, loseReason: "blocks", availableQuota: nextQuota, blocksLeft: nextQuota,
+        executionError: latestError,
       });
     } else {
       emitGameState({
         playerX: currentX, playerY: currentY, direction: currentDirection,
         availableQuota: nextQuota, blocksLeft: nextQuota,
+        executionError: latestError,
       });
     }
   };
