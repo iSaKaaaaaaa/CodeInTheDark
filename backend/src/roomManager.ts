@@ -1,4 +1,5 @@
 import { UserInfo } from "./types";
+import { DEFAULT_ROOM_SETTINGS, RoomSettings } from "./config/stages";
 
 // แผนที่เก็บ socketId ภายในแต่ละ roomCode (roomCode -> Set<socketId>)
 const rooms = new Map<string, Set<string>>();
@@ -12,11 +13,18 @@ const users = new Map<string, UserInfo>();
  *  - Host สามารถปรับเป็น Public เพื่อให้แสดงในหน้ารายชื่อห้องสาธารณะได้
  *  - ห้องสาธารณะจะแสดงเฉพาะเมื่อยังไม่เริ่มเกม และมีผู้เล่น 1 คน
  */
-interface RoomMeta {
+export interface RoomMeta {
   hostSocketId: string;
   hostName: string;
+  hostUserId?: string;
   isPublic: boolean;
   started: boolean;
+  matchEnded: boolean;
+  settings: RoomSettings;
+  hostClearedStages: string[];
+  hostIsAdmin: boolean;
+  stagePrepOpen: boolean;
+  prepReadyUsers: Set<string>;
 }
 const roomMeta = new Map<string, RoomMeta>();
 
@@ -24,13 +32,134 @@ const roomMeta = new Map<string, RoomMeta>();
 export const MAX_PLAYERS_PER_ROOM = 2;
 
 /** สร้าง Metadata ประจำห้องเมื่อ Host ทำการสร้างห้อง */
-export function createRoomMeta(roomCode: string, hostSocketId: string, hostName: string) {
-  roomMeta.set(roomCode, { hostSocketId, hostName, isPublic: false, started: false });
+export function createRoomMeta(
+  roomCode: string,
+  hostSocketId: string,
+  hostName: string,
+  hostUserId?: string
+) {
+  roomMeta.set(roomCode, {
+    hostSocketId,
+    hostName,
+    hostUserId,
+    isPublic: false,
+    started: false,
+    matchEnded: false,
+    settings: { ...DEFAULT_ROOM_SETTINGS },
+    hostClearedStages: [],
+    hostIsAdmin: false,
+    stagePrepOpen: false,
+    prepReadyUsers: new Set<string>(),
+  });
+}
+
+/** อัปเดตสถานะการเปิดหน้า Stage Prep ของห้อง */
+export function setStagePrepOpen(roomCode: string, isOpen: boolean) {
+  const meta = roomMeta.get(roomCode);
+  if (meta) meta.stagePrepOpen = isOpen;
+}
+
+/** รีเซ็ตสถานะจบแมตช์เมื่อเริ่มเกมหรือเริ่มรอบใหม่ */
+export function resetMatchEnded(roomCode: string) {
+  const meta = roomMeta.get(roomCode);
+  if (meta) meta.matchEnded = false;
+}
+
+/**
+ * ล็อกการจบแมตช์แบบอะตอมมิก (Idempotency Lock):
+ * คืนค่า true เฉพาะการเรียก end_game ครั้งแรกของแมตช์ที่กำลังเล่นอยู่เท่านั้น
+ */
+export function tryClaimMatchEnd(roomCode: string): boolean {
+  const meta = roomMeta.get(roomCode);
+  if (!meta || !meta.started || meta.matchEnded) return false;
+  meta.matchEnded = true;
+  return true;
+}
+
+/** ดึงรายชื่อ UserInfo ในห้องโดยเรียงลำดับให้ Host อยู่ตำแหน่งแรกเสมอ */
+export function getOrderedRoomUsers(roomCode: string): UserInfo[] {
+  const meta = roomMeta.get(roomCode);
+  const roomUserIds = rooms.get(roomCode);
+  if (!roomUserIds) return [];
+  const sortedIds = Array.from(roomUserIds).sort((a, b) => {
+    if (!meta) return 0;
+    const aIsHost = a === meta.hostSocketId ? 0 : 1;
+    const bIsHost = b === meta.hostSocketId ? 0 : 1;
+    return aIsHost - bIsHost;
+  });
+  return sortedIds.map((id) => users.get(id)).filter((u): u is UserInfo => Boolean(u));
 }
 
 /** ดึง Metadata ของห้อง */
 export function getRoomMeta(roomCode: string) {
   return roomMeta.get(roomCode);
+}
+
+/** ตรวจสอบว่า socketId เป็น Host ของห้องหรือไม่ */
+export function isRoomHost(roomCode: string, socketId: string): boolean {
+  const meta = roomMeta.get(roomCode);
+  return !!meta && meta.hostSocketId === socketId;
+}
+
+/** ดึงค่าตั้งค่าการเล่นของห้อง */
+export function getRoomSettings(roomCode: string): RoomSettings | null {
+  const meta = roomMeta.get(roomCode);
+  return meta ? { ...meta.settings } : null;
+}
+
+/** อัปเดตค่าตั้งค่าห้องบางส่วนและคืนค่าใหม่ */
+export function updateRoomSettings(roomCode: string, partial: Partial<RoomSettings>): RoomSettings | null {
+  const meta = roomMeta.get(roomCode);
+  if (!meta) return null;
+  meta.settings = { ...meta.settings, ...partial };
+  return { ...meta.settings };
+}
+
+/** บันทึกข้อมูลความก้าวหน้าและสิทธิ์ Admin ของ Host ประจำห้อง */
+export function setHostProgression(roomCode: string, clearedStages: string[], isAdmin: boolean) {
+  const meta = roomMeta.get(roomCode);
+  if (!meta) return;
+  meta.hostClearedStages = [...clearedStages];
+  meta.hostIsAdmin = isAdmin;
+}
+
+/** สลับหรือกำหนดสถานะความพร้อมของผู้เล่นในหน้า Stage Prep */
+export function togglePrepReady(
+  roomCode: string,
+  username: string,
+  ready?: boolean
+): { prepReady: string[]; isReady: boolean } {
+  const meta = roomMeta.get(roomCode);
+  if (!meta) return { prepReady: [], isReady: false };
+
+  const shouldBeReady = ready !== undefined ? ready : !meta.prepReadyUsers.has(username);
+  if (shouldBeReady) {
+    meta.prepReadyUsers.add(username);
+  } else {
+    meta.prepReadyUsers.delete(username);
+  }
+  return {
+    prepReady: Array.from(meta.prepReadyUsers),
+    isReady: shouldBeReady,
+  };
+}
+
+/** ล้างสถานะความพร้อมในหน้า Stage Prep */
+export function clearPrepReady(roomCode: string) {
+  const meta = roomMeta.get(roomCode);
+  if (meta) meta.prepReadyUsers.clear();
+}
+
+/** สร้าง Payload สถานะห้องสำหรับส่งให้ผู้เล่นผ่าน Socket */
+export function getRoomStatePayload(roomCode: string) {
+  const meta = roomMeta.get(roomCode);
+  if (!meta) return null;
+  return {
+    settings: { ...meta.settings },
+    hostClearedStages: [...meta.hostClearedStages],
+    hostIsAdmin: meta.hostIsAdmin,
+    prepReady: Array.from(meta.prepReadyUsers),
+  };
 }
 
 /** เปลี่ยนสถานะ Public/Private ของห้อง (อนุญาตเฉพาะ Host เท่านั้น) */

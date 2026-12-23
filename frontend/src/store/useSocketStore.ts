@@ -1,11 +1,20 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { io, Socket } from 'socket.io-client';
-import { DUNGEON_TIME, SWAP_TIME } from '../constants/game';
-
 import axios from 'axios';
+import { DUNGEON_TIME, SWAP_TIME } from '../constants/game';
+import { DEFAULT_ROOM_SETTINGS, type RoomSettings } from '../config/stages';
+import type { MapData } from '../types/game';
 
-export type ScreenState = 'landing' | 'login' | 'set_username' | 'select' | 'create' | 'join' | 'game';
+export type ScreenState =
+  | 'landing'
+  | 'login'
+  | 'set_username'
+  | 'select'
+  | 'create'
+  | 'join'
+  | 'stage_select'
+  | 'game';
 
 /**
  * คำนวณ URL ของ Backend Server ตามสภาพแวดล้อมที่รันอยู่:
@@ -34,9 +43,22 @@ export const getBackendUrl = () => {
   return 'https://codeinthedark-backend.fly.dev';
 };
 
+interface RoomStatePayload {
+  settings: RoomSettings;
+  hostClearedStages: string[];
+  hostIsAdmin: boolean;
+  prepReady?: string[];
+}
+
+export interface PrepChatMessage {
+  sender: string;
+  text: string;
+  timestamp: string;
+}
+
 /**
  * โครงสร้าง State และ Actions ของ Zustand Store:
- * จัดการสถานะการเชื่อมต่อ Socket.IO, ข้อมูลผู้ใช้, ห้องเกม, แผนที่ และการตั้งค่าเสียง
+ * จัดการสถานะการเชื่อมต่อ Socket.IO, ข้อมูลผู้ใช้, ห้องเกม, การเลือกด่าน, แผนที่ และการตั้งค่าเสียง
  */
 interface SocketState {
   socket: Socket | null;
@@ -46,20 +68,20 @@ interface SocketState {
   email: string | null;
   avatarUrl: string | null;
   coins: number;
+  isAdmin: boolean;
+  clearedStages: string[];
   roomCode: string;
   role: 'driver' | 'navigator' | null;
   currentScreen: ScreenState;
   players: { username: string; role: string }[];
   isPublic: boolean;
-  mapData: {
-    map: string[];
-    walls: { x: number; y: number }[];
-    traps: { x: number; y: number }[];
-    rocks: { x: number; y: number }[];
-    spikes: { x: number; y: number }[];
-    start: { x: number; y: number };
-    goal: { x: number; y: number };
-  } | null;
+  roomSettings: RoomSettings;
+  hostClearedStages: string[];
+  hostIsAdmin: boolean;
+  isStagePrepOpen: boolean;
+  prepReady: string[];
+  prepChatMessages: PrepChatMessage[];
+  mapData: MapData | null;
   dungeonTimeLeft: number;
   swapTimeLeft: number;
   joinError: string | null;
@@ -78,7 +100,16 @@ interface SocketState {
   joinRoom: (roomCode: string) => void;
   leaveRoom: () => void;
   leaveStage: () => void;
-  startGame: () => void;
+  openStageSelect: () => void;
+  selectStage: (stageId: string) => void;
+  setAdminOverride: (enabled: boolean) => void;
+  openStagePrep: () => void;
+  closeStagePrep: () => void;
+  togglePrepReady: (ready?: boolean) => void;
+  swapInitialRoles: () => void;
+  sendPrepChat: (text: string) => void;
+  returnToStageSelect: () => void;
+  startGame: (stageId?: string) => void;
   reconnect: () => void;
   disconnect: () => void;
   setDungeonTimeLeft: (time: number | ((prev: number) => number)) => void;
@@ -86,6 +117,210 @@ interface SocketState {
   setJoinError: (error: string | null) => void;
   toggleMute: () => void;
   setVolume: (volume: number) => void;
+}
+
+type StoreGet = () => SocketState;
+type StoreSet = (
+  partial: Partial<SocketState> | ((state: SocketState) => Partial<SocketState>)
+) => void;
+
+function createAuthenticatedSocket(get: StoreGet): Socket {
+  const backendUrl = getBackendUrl();
+  const { userId, sessionId } = get();
+  return io(backendUrl, {
+    auth: { userId, sessionId },
+    transports: ['websocket', 'polling'],
+  });
+}
+
+function attachRoomListeners(
+  socket: Socket,
+  get: StoreGet,
+  set: StoreSet,
+  mode: 'create' | 'join' | 'reconnect'
+) {
+  const deriveIsHost = () => {
+    const { players, username, role } = get();
+    if (players.length > 0) {
+      return players[0].username === username;
+    }
+    return role === 'driver';
+  };
+
+  socket.on('force_logout', (data: { reason?: string }) => {
+    get().disconnect();
+    alert(data?.reason || 'บัญชีนี้มีการเข้าสู่ระบบจากอุปกรณ์อื่น');
+  });
+
+  socket.on('room_users', (users: { username: string; role: string }[]) => {
+    set({ players: users });
+  });
+
+  socket.on('room_visibility', (data: { isPublic: boolean }) => {
+    set({ isPublic: data.isPublic });
+  });
+
+  socket.on('room_state', (data: RoomStatePayload) => {
+    if (!data) return;
+    set({
+      roomSettings: data.settings,
+      hostClearedStages: Array.isArray(data.hostClearedStages) ? data.hostClearedStages : [],
+      hostIsAdmin: !!data.hostIsAdmin,
+      prepReady: Array.isArray(data.prepReady) ? data.prepReady : [],
+    });
+  });
+
+  socket.on('stage_select_opened', (data: RoomStatePayload) => {
+    set({
+      currentScreen: 'stage_select',
+      isStagePrepOpen: false,
+      prepReady: [],
+      roomSettings: data.settings,
+      hostClearedStages: Array.isArray(data.hostClearedStages) ? data.hostClearedStages : [],
+      hostIsAdmin: !!data.hostIsAdmin,
+    });
+  });
+
+  socket.on('stage_selected', (data: { settings: RoomSettings }) => {
+    set({ roomSettings: data.settings });
+  });
+
+  socket.on('room_settings_updated', (data: { settings: RoomSettings }) => {
+    set({ roomSettings: data.settings });
+  });
+
+  socket.on('stage_prep_opened', (data: { settings?: RoomSettings; prepReady?: string[] }) => {
+    set((state) => ({
+      isStagePrepOpen: true,
+      roomSettings: data.settings ?? state.roomSettings,
+      prepReady: Array.isArray(data.prepReady) ? data.prepReady : [],
+      prepChatMessages: [],
+    }));
+  });
+
+  socket.on('stage_prep_closed', () => {
+    set({ isStagePrepOpen: false, prepReady: [], prepChatMessages: [] });
+  });
+
+  socket.on('prep_ready_updated', (data: { prepReady?: string[] }) => {
+    set({ prepReady: Array.isArray(data.prepReady) ? data.prepReady : [] });
+  });
+
+  socket.on('prep_chat_message', (msg: PrepChatMessage) => {
+    if (!msg || typeof msg.text !== 'string') return;
+    set((state) => ({
+      prepChatMessages: [...state.prepChatMessages, msg].slice(-60),
+    }));
+  });
+
+  socket.on('return_to_stage_select', (data?: Partial<RoomStatePayload> | null) => {
+    const isHost = deriveIsHost();
+    set((state) => ({
+      currentScreen: 'stage_select',
+      mapData: null,
+      isStagePrepOpen: false,
+      prepReady: Array.isArray(data?.prepReady) ? data.prepReady : [],
+      role: isHost ? 'driver' : 'navigator',
+      roomSettings: data?.settings ?? state.roomSettings,
+      hostClearedStages: Array.isArray(data?.hostClearedStages)
+        ? data.hostClearedStages
+        : state.hostClearedStages,
+      hostIsAdmin: typeof data?.hostIsAdmin === 'boolean' ? data.hostIsAdmin : state.hostIsAdmin,
+    }));
+  });
+
+  socket.on('return_to_lobby', () => {
+    const isHost = deriveIsHost();
+    set({
+      currentScreen: 'create',
+      role: isHost ? 'driver' : 'navigator',
+      mapData: null,
+      isStagePrepOpen: false,
+      prepReady: [],
+      prepChatMessages: [],
+    });
+  });
+
+  socket.on('coins_updated', (data: { coins: number; clearedStages?: string[] }) => {
+    set((state) => ({
+      coins: data.coins,
+      clearedStages: Array.isArray(data.clearedStages) ? data.clearedStages : state.clearedStages,
+    }));
+  });
+
+  socket.on('progression_updated', (data: { coins?: number; clearedStages?: string[] }) => {
+    set((state) => ({
+      coins: typeof data.coins === 'number' ? data.coins : state.coins,
+      clearedStages: Array.isArray(data.clearedStages) ? data.clearedStages : state.clearedStages,
+    }));
+  });
+
+  socket.on('start_game', (mapData: MapData) => {
+    const isHost = deriveIsHost();
+    const hostRole = mapData.hostInitialRole ?? get().roomSettings.hostInitialRole ?? 'driver';
+    const assignedRole = isHost ? hostRole : hostRole === 'driver' ? 'navigator' : 'driver';
+    set({
+      currentScreen: 'game',
+      isStagePrepOpen: false,
+      prepReady: [],
+      prepChatMessages: [],
+      mapData,
+      dungeonTimeLeft: mapData.dungeonTime || DUNGEON_TIME,
+      swapTimeLeft: mapData.swapTime || SWAP_TIME,
+      role: assignedRole,
+    });
+  });
+
+  socket.on('room_destroyed', (data: { reason: string }) => {
+    socket.disconnect();
+    set({
+      socket: null,
+      roomCode: '',
+      role: null,
+      players: [],
+      isPublic: false,
+      currentScreen: 'select',
+      mapData: null,
+      roomSettings: { ...DEFAULT_ROOM_SETTINGS },
+      hostClearedStages: [],
+      hostIsAdmin: false,
+      isStagePrepOpen: false,
+      prepReady: [],
+      prepChatMessages: [],
+    });
+    alert(data.reason || 'Your partner has disconnected.');
+  });
+
+  socket.on('join_error', (msg: string) => {
+    socket.disconnect();
+    if (mode === 'join') {
+      set({
+        socket: null,
+        roomCode: '',
+        role: null,
+        players: [],
+        isPublic: false,
+        joinError: msg,
+        currentScreen: 'join',
+      });
+    } else {
+      set({
+        socket: null,
+        roomCode: '',
+        role: null,
+        players: [],
+        isPublic: false,
+        mapData: null,
+        roomSettings: { ...DEFAULT_ROOM_SETTINGS },
+        hostClearedStages: [],
+        hostIsAdmin: false,
+        isStagePrepOpen: false,
+        prepReady: [],
+        prepChatMessages: [],
+        currentScreen: get().userId ? 'select' : 'landing',
+      });
+    }
+  });
 }
 
 /**
@@ -103,11 +338,19 @@ export const useSocketStore = create<SocketState>()(
       email: null,
       avatarUrl: null,
       coins: 0,
+      isAdmin: false,
+      clearedStages: [],
       roomCode: '',
       role: null,
       currentScreen: 'landing',
       players: [],
       isPublic: false,
+      roomSettings: { ...DEFAULT_ROOM_SETTINGS },
+      hostClearedStages: [],
+      hostIsAdmin: false,
+      isStagePrepOpen: false,
+      prepReady: [],
+      prepChatMessages: [],
       mapData: null,
       dungeonTimeLeft: DUNGEON_TIME,
       swapTimeLeft: SWAP_TIME,
@@ -121,8 +364,14 @@ export const useSocketStore = create<SocketState>()(
         get().socket?.emit('set_room_visibility', { isPublic });
       },
       setUsername: (username) => set({ username }),
-      setDungeonTimeLeft: (time) => set((state) => ({ dungeonTimeLeft: typeof time === 'function' ? time(state.dungeonTimeLeft) : time })),
-      setSwapTimeLeft: (time) => set((state) => ({ swapTimeLeft: typeof time === 'function' ? time(state.swapTimeLeft) : time })),
+      setDungeonTimeLeft: (time) =>
+        set((state) => ({
+          dungeonTimeLeft: typeof time === 'function' ? time(state.dungeonTimeLeft) : time,
+        })),
+      setSwapTimeLeft: (time) =>
+        set((state) => ({
+          swapTimeLeft: typeof time === 'function' ? time(state.swapTimeLeft) : time,
+        })),
       setJoinError: (error) => set({ joinError: error }),
       toggleMute: () => set((state) => ({ isMuted: !state.isMuted })),
       setVolume: (volume) => set({ volume }),
@@ -151,7 +400,9 @@ export const useSocketStore = create<SocketState>()(
             email: user.email,
             avatarUrl: user.avatarUrl || null,
             coins: user.coins || 0,
-            currentScreen: user.username ? 'select' : 'set_username'
+            isAdmin: !!user.isAdmin,
+            clearedStages: Array.isArray(user.clearedStages) ? user.clearedStages : [],
+            currentScreen: user.username ? 'select' : 'set_username',
           });
         } catch (error) {
           console.error('Google login failed:', error);
@@ -171,13 +422,13 @@ export const useSocketStore = create<SocketState>()(
           if (response.data.success) {
             set({
               username: response.data.username,
-              currentScreen: 'select'
+              currentScreen: 'select',
             });
           }
-        } catch (error: any) {
+        } catch (error: unknown) {
           console.error('Submit username failed:', error);
-          if (error.response?.data?.error) {
-            throw new Error(error.response.data.error);
+          if (axios.isAxiosError(error) && error.response?.data?.error) {
+            throw new Error(String(error.response.data.error), { cause: error });
           }
           throw error;
         }
@@ -191,48 +442,31 @@ export const useSocketStore = create<SocketState>()(
           get().socket?.disconnect();
         }
 
-        const backendUrl = getBackendUrl();
-        const { userId, sessionId } = get();
-        const socket = io(backendUrl, {
-          auth: { userId, sessionId },
-          transports: ['websocket', 'polling'],
-        });
-        socket.on('force_logout', (data: { reason?: string }) => {
-          get().disconnect();
-          alert(data?.reason || "บัญชีนี้มีการเข้าสู่ระบบจากอุปกรณ์อื่น");
-        });
+        const socket = createAuthenticatedSocket(get);
+        attachRoomListeners(socket, get, set, 'create');
+
         socket.on('connect', () => {
-          socket.emit('join_room', { roomCode: generatedCode, role: 'driver', username: get().username });
+          socket.emit('join_room', {
+            roomCode: generatedCode,
+            role: 'driver',
+            username: get().username,
+          });
           set({ currentScreen: 'create' });
         });
 
-        socket.on('room_users', (users) => {
-          set({ players: users });
+        set({
+          socket,
+          roomCode: generatedCode,
+          role: 'driver',
+          players: [],
+          isPublic: false,
+          roomSettings: { ...DEFAULT_ROOM_SETTINGS },
+          hostClearedStages: [],
+          hostIsAdmin: false,
+          isStagePrepOpen: false,
+          prepReady: [],
+          prepChatMessages: [],
         });
-
-        socket.on('room_visibility', (data: { isPublic: boolean }) => {
-          set({ isPublic: data.isPublic });
-        });
-
-        socket.on('start_game', (mapData: any) => {
-          set({ currentScreen: 'game', mapData, role: 'driver', dungeonTimeLeft: DUNGEON_TIME, swapTimeLeft: SWAP_TIME });
-        });
-
-        socket.on('return_to_lobby', () => {
-          set({ currentScreen: 'create', role: 'driver', mapData: null });
-        });
-
-        socket.on('room_destroyed', (data: { reason: string }) => {
-          socket.disconnect();
-          set({ socket: null, roomCode: '', role: null, players: [], isPublic: false, currentScreen: 'select', mapData: null });
-          alert(data.reason || "Your partner has disconnected.");
-        });
-
-        socket.on('coins_updated', (data: { coins: number }) => {
-          set({ coins: data.coins });
-        });
-
-        set({ socket, roomCode: generatedCode, role: 'driver', players: [], isPublic: false });
       },
 
       // เข้าร่วมห้องเล่นที่มีอยู่แล้วด้วยรหัส 6 หลัก ในฐานะ Guest (Navigator)
@@ -242,61 +476,87 @@ export const useSocketStore = create<SocketState>()(
           get().socket?.disconnect();
         }
 
-        const backendUrl = getBackendUrl();
-        const { userId, sessionId } = get();
-        const socket = io(backendUrl, {
-          auth: { userId, sessionId },
-          transports: ['websocket', 'polling'],
-        });
-        socket.on('force_logout', (data: { reason?: string }) => {
-          get().disconnect();
-          alert(data?.reason || "บัญชีนี้มีการเข้าสู่ระบบจากอุปกรณ์อื่น");
-        });
+        const socket = createAuthenticatedSocket(get);
+        attachRoomListeners(socket, get, set, 'join');
 
         socket.on('connect', () => {
           socket.emit('join_room', { roomCode, role: 'navigator', username: get().username });
           set({ currentScreen: 'create' });
         });
 
-        socket.on('join_error', (msg) => {
-          set({ joinError: msg, currentScreen: 'join' });
-          socket.disconnect();
+        set({
+          socket,
+          roomCode,
+          role: 'navigator',
+          players: [],
+          isPublic: false,
+          roomSettings: { ...DEFAULT_ROOM_SETTINGS },
+          hostClearedStages: [],
+          hostIsAdmin: false,
+          isStagePrepOpen: false,
+          prepReady: [],
+          prepChatMessages: [],
         });
+      },
 
-        socket.on('room_users', (users) => {
-          set({ players: users });
-        });
+      // เปิดหน้าเลือกด่านสำหรับทุกคนในห้อง (เฉพาะ Host)
+      openStageSelect: () => {
+        get().socket?.emit('open_stage_select');
+      },
 
-        socket.on('room_visibility', (data: { isPublic: boolean }) => {
-          set({ isPublic: data.isPublic });
-        });
+      // เลือกด่านบนแผนที่ (เฉพาะ Host)
+      selectStage: (stageId: string) => {
+        get().socket?.emit('select_stage', { stageId });
+      },
 
-        socket.on('start_game', (mapData: any) => {
-          set({ currentScreen: 'game', mapData, role: 'navigator', dungeonTimeLeft: DUNGEON_TIME, swapTimeLeft: SWAP_TIME });
-        });
+      // เปิด/ปิด Admin Mode สำหรับปลดล็อกทุกด่านในห้อง (เฉพาะ Host ที่มีสิทธิ์ isAdmin)
+      setAdminOverride: (enabled: boolean) => {
+        get().socket?.emit('update_room_settings', { adminOverride: enabled });
+      },
 
-        socket.on('return_to_lobby', () => {
-          set({ currentScreen: 'create', role: 'navigator', mapData: null });
-        });
+      // เปิด Modal เตรียมตัวก่อนเริ่มด่าน (เฉพาะ Host)
+      openStagePrep: () => {
+        get().socket?.emit('open_stage_prep');
+      },
 
-        socket.on('room_destroyed', (data: { reason: string }) => {
-          socket.disconnect();
-          set({ socket: null, roomCode: '', role: null, players: [], isPublic: false, currentScreen: 'select', mapData: null });
-          alert(data.reason || "Your partner has disconnected.");
-        });
+      // ปิด Modal เตรียมตัวก่อนเริ่มด่าน (เฉพาะ Host)
+      closeStagePrep: () => {
+        get().socket?.emit('close_stage_prep');
+      },
 
-        socket.on('coins_updated', (data: { coins: number }) => {
-          set({ coins: data.coins });
-        });
+      // สลับสถานะพร้อมในหน้า Stage Prep
+      togglePrepReady: (ready?: boolean) => {
+        get().socket?.emit('toggle_prep_ready', ready === undefined ? {} : { ready });
+      },
 
-        set({ socket, roomCode, role: 'navigator', players: [], isPublic: false });
+      // สลับบทบาทเริ่มต้นระหว่าง Host และ Partner ก่อนกดเริ่มด่าน (เฉพาะ Host)
+      swapInitialRoles: () => {
+        const current = get().roomSettings.hostInitialRole ?? 'driver';
+        const nextRole = current === 'driver' ? 'navigator' : 'driver';
+        get().socket?.emit('update_room_settings', { hostInitialRole: nextRole });
+      },
+
+      // ส่งข้อความในแชตขนาดเล็กของหน้าเตรียมสเตจ
+      sendPrepChat: (text: string) => {
+        const trimmed = text.trim();
+        if (!trimmed) return;
+        get().socket?.emit('prep_chat_message', { text: trimmed });
+      },
+
+      // กลับสู่หน้าเลือกด่านของห้อง (ทั้ง Host และ Partner กด Leave Stage เพื่อกลับหน้าเลือกด่านได้)
+      returnToStageSelect: () => {
+        get().socket?.emit('return_to_stage_select');
       },
 
       // สั่งเริ่มเกม (เฉพาะ Host)
-      startGame: () => {
+      startGame: (stageId?: string) => {
         const { socket, roomCode } = get();
         if (socket && roomCode) {
-          socket.emit('start_game');
+          if (typeof stageId === 'string' && stageId.length > 0) {
+            socket.emit('start_game', { stageId });
+          } else {
+            socket.emit('start_game');
+          }
         }
       },
 
@@ -306,14 +566,28 @@ export const useSocketStore = create<SocketState>()(
         if (socket) {
           socket.disconnect();
         }
-        set({ socket: null, roomCode: '', role: null, currentScreen: 'select', players: [], isPublic: false });
+        set({
+          socket: null,
+          roomCode: '',
+          role: null,
+          currentScreen: 'select',
+          players: [],
+          isPublic: false,
+          roomSettings: { ...DEFAULT_ROOM_SETTINGS },
+          hostClearedStages: [],
+          hostIsAdmin: false,
+          isStagePrepOpen: false,
+          prepReady: [],
+          prepChatMessages: [],
+          mapData: null,
+        });
       },
 
       // ส่งสัญญาณขอออกจากด่านเพื่อกลับสู่ Lobby รอเล่นใหม่
       leaveStage: () => {
         const { socket } = get();
         if (socket) {
-          socket.emit("return_to_lobby");
+          socket.emit('return_to_lobby');
         }
       },
 
@@ -335,10 +609,19 @@ export const useSocketStore = create<SocketState>()(
           email: null,
           avatarUrl: null,
           coins: 0,
+          isAdmin: false,
+          clearedStages: [],
           roomCode: '',
           role: null,
           currentScreen: 'landing',
           players: [],
+          isPublic: false,
+          roomSettings: { ...DEFAULT_ROOM_SETTINGS },
+          hostClearedStages: [],
+          hostIsAdmin: false,
+          isStagePrepOpen: false,
+          prepReady: [],
+          prepChatMessages: [],
           mapData: null,
         });
         sessionStorage.removeItem('codeinthedark-storage');
@@ -349,15 +632,11 @@ export const useSocketStore = create<SocketState>()(
         const { userId, sessionId, socket } = get();
         if (!userId || !sessionId || socket) return;
 
-        const backendUrl = getBackendUrl();
-        const newSocket = io(backendUrl, {
-          auth: { userId, sessionId },
-          transports: ['websocket', 'polling'],
-        });
+        const newSocket = createAuthenticatedSocket(get);
 
         newSocket.on('force_logout', (data: { reason?: string }) => {
           get().disconnect();
-          alert(data?.reason || "บัญชีนี้มีการเข้าสู่ระบบจากอุปกรณ์อื่น");
+          alert(data?.reason || 'บัญชีนี้มีการเข้าสู่ระบบจากอุปกรณ์อื่น');
         });
 
         set({ socket: newSocket });
@@ -368,51 +647,18 @@ export const useSocketStore = create<SocketState>()(
         const { username, roomCode, role, socket } = get();
         if (!username || !roomCode || !role || socket) return;
 
-        const backendUrl = getBackendUrl();
-        const { userId, sessionId } = get();
-        const newSocket = io(backendUrl, {
-          auth: { userId, sessionId },
-          transports: ['websocket', 'polling'],
-        });
-        newSocket.on('force_logout', (data: { reason?: string }) => {
-          get().disconnect();
-          alert(data?.reason || "บัญชีนี้มีการเข้าสู่ระบบจากอุปกรณ์อื่น");
-        });
+        const newSocket = createAuthenticatedSocket(get);
+        attachRoomListeners(newSocket, get, set, 'reconnect');
+
         newSocket.on('connect', () => {
-          newSocket.emit('join_room', { roomCode, role, username });
-        });
-
-        newSocket.on('room_users', (users) => {
-          set({ players: users });
-        });
-
-        newSocket.on('room_visibility', (data: { isPublic: boolean }) => {
-          set({ isPublic: data.isPublic });
-        });
-
-        newSocket.on('start_game', (mapData: any) => {
-          const isHost = get().players.length > 0 ? get().players[0].username === get().username : get().role === 'driver';
-          set({ currentScreen: 'game', mapData, role: isHost ? 'driver' : 'navigator', dungeonTimeLeft: DUNGEON_TIME, swapTimeLeft: SWAP_TIME });
-        });
-
-        newSocket.on('return_to_lobby', () => {
-          const isHost = get().players.length > 0 ? get().players[0].username === get().username : get().role === 'driver';
-          set({ currentScreen: 'create', role: isHost ? 'driver' : 'navigator', mapData: null });
-        });
-
-        newSocket.on('room_destroyed', (data: { reason: string }) => {
-          newSocket.disconnect();
-          set({ socket: null, roomCode: '', role: null, players: [], currentScreen: 'select', mapData: null });
-          alert(data.reason || "Your partner has disconnected.");
-        });
-
-        newSocket.on('coins_updated', (data: { coins: number }) => {
-          set({ coins: data.coins });
-        });
-
-        newSocket.on('join_error', () => {
-          set({ socket: null, roomCode: '', role: null, currentScreen: 'landing', players: [] });
-          newSocket.disconnect();
+          const current = get();
+          if (current.roomCode && current.username && current.role) {
+            newSocket.emit('join_room', {
+              roomCode: current.roomCode,
+              role: current.role,
+              username: current.username,
+            });
+          }
         });
 
         set({ socket: newSocket });
@@ -428,9 +674,14 @@ export const useSocketStore = create<SocketState>()(
         email: state.email,
         avatarUrl: state.avatarUrl,
         coins: state.coins,
+        isAdmin: state.isAdmin,
+        clearedStages: state.clearedStages,
         roomCode: state.roomCode,
         role: state.role,
         currentScreen: state.currentScreen,
+        roomSettings: state.roomSettings,
+        hostClearedStages: state.hostClearedStages,
+        hostIsAdmin: state.hostIsAdmin,
         mapData: state.mapData,
         dungeonTimeLeft: state.dungeonTimeLeft,
         swapTimeLeft: state.swapTimeLeft,

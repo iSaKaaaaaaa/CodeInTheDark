@@ -11,6 +11,8 @@ export interface IUser extends Document {
   totalGames: number;
   totalWins: number;
   walletVersion: number;
+  clearedStages: string[];
+  isAdmin: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -26,6 +28,8 @@ const UserSchema = new Schema<IUser>(
     totalGames: { type: Number, required: true, default: 0 },
     totalWins: { type: Number, required: true, default: 0 },
     walletVersion: { type: Number, required: true, default: 0 },
+    clearedStages: { type: [String], required: true, default: [] },
+    isAdmin: { type: Boolean, required: true, default: false },
   },
   { timestamps: true }
 );

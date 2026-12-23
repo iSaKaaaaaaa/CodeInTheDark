@@ -11,6 +11,9 @@ interface UseGameTimerOptions {
   isLoseRef: React.MutableRefObject<boolean>;
   workspaceRef: React.MutableRefObject<any>;
   availableQuotaRef: React.MutableRefObject<number>;
+  dungeonTime?: number;
+  swapTime?: number;
+  maxBlocks?: number;
   setIsLose: (v: boolean) => void;
   setLoseReason: (v: "blocks" | "time" | null) => void;
   setShowSwapAlert: (v: boolean) => void;
@@ -37,6 +40,9 @@ export function useGameTimer({
   isLoseRef,
   workspaceRef,
   availableQuotaRef,
+  dungeonTime = DUNGEON_TIME,
+  swapTime = SWAP_TIME,
+  maxBlocks = MAX_BLOCKS,
   setIsLose,
   setLoseReason,
   setShowSwapAlert,
@@ -66,7 +72,7 @@ export function useGameTimer({
           isLoseRef.current = true;
           setIsLose(true);
           setLoseReason("time");
-          const blocksUsed = MAX_BLOCKS - availableQuotaRef.current;
+          const blocksUsed = maxBlocks - availableQuotaRef.current;
           if (socket) {
             socket.emit("sync_game_state", {
               dungeonTimeLeft: 0,
@@ -75,7 +81,7 @@ export function useGameTimer({
             });
             socket.emit("end_game", {
               result: "lose_time",
-              timeUsed: DUNGEON_TIME,
+              timeUsed: dungeonTime,
               blocksUsed,
             });
           }
@@ -107,15 +113,15 @@ export function useGameTimer({
 
             if (socket) {
               // 1. ส่งสัญญาณให้ผู้เล่นอีกคนเปลี่ยนเป็น Driver
-              socket.emit("trigger_role_swap", { newRole: partnerNewRole, swapTimeLeft: SWAP_TIME });
+              socket.emit("trigger_role_swap", { newRole: partnerNewRole, swapTimeLeft: swapTime });
               // 2. ซิงก์สถานะเกมพร้อมแสดงป้ายแจ้งเตือนการสลับบทบาท
               socket.emit("sync_game_state", {
                 dungeonTimeLeft: nextDungeon,
-                swapTimeLeft: SWAP_TIME,
+                swapTimeLeft: swapTime,
               });
             }
 
-            return SWAP_TIME;
+            return swapTime;
           }
 
           // ส่งข้อมูลเวลาปัจจุบันแบบรวมศูนย์ 1 ครั้งต่อวินาที
@@ -144,6 +150,9 @@ export function useGameTimer({
     isLoseRef,
     workspaceRef,
     availableQuotaRef,
+    dungeonTime,
+    swapTime,
+    maxBlocks,
     setIsLose,
     setLoseReason,
     setShowSwapAlert,

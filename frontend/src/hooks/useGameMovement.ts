@@ -3,15 +3,7 @@ import * as Blockly from "blockly";
 import { Socket } from "socket.io-client";
 import { DUNGEON_TIME, SWAP_TIME } from "../constants/game";
 import { extractWorkspaceCommands } from "../blockly/generator";
-
-interface MapData {
-  walls: { x: number; y: number }[];
-  traps: { x: number; y: number }[];
-  rocks: { x: number; y: number }[];
-  spikes: { x: number; y: number }[];
-  start: { x: number; y: number };
-  goal: { x: number; y: number };
-}
+import type { MapData } from "../types/game";
 
 interface UseGameMovementOptions {
   socket: Socket | null;
@@ -22,6 +14,9 @@ interface UseGameMovementOptions {
   availableQuotaRef: React.MutableRefObject<number>;
   tutorialStepRef?: React.MutableRefObject<number>;
   mapData: MapData;
+  physicalSize?: number;
+  dungeonTime?: number;
+  swapTime?: number;
   playerX: number;
   playerY: number;
   direction: "up" | "right" | "down" | "left";
@@ -72,6 +67,9 @@ export function useGameMovement({
   availableQuotaRef,
   tutorialStepRef,
   mapData,
+  physicalSize = 15,
+  dungeonTime = DUNGEON_TIME,
+  swapTime = SWAP_TIME,
   playerX,
   playerY,
   direction,
@@ -101,11 +99,11 @@ export function useGameMovement({
   const { walls: WALLS, traps: TRAPS, rocks: ROCKS, spikes: SPIKES, start: START, goal: GOAL } = mapData;
 
   const roleRef = useRef(role);
-  roleRef.current = role;
   const runIdRef = useRef(0);
 
-  // ยกเลิกการรันโปรแกรมที่ค้างอยู่ทันทีหากผู้เล่นถูกสลับออกจากบทบาท Driver
+  // ซิงค์ roleRef และยกเลิกการรันโปรแกรมที่ค้างอยู่ทันทีหากผู้เล่นถูกสลับบทบาทหรือออกจากด่าน
   useEffect(() => {
+    roleRef.current = role;
     if (role !== "driver") {
       runIdRef.current++;
       if (workspaceRef.current) {
@@ -116,6 +114,12 @@ export function useGameMovement({
       }
     }
   }, [role, socket, workspaceRef]);
+
+  useEffect(() => {
+    return () => {
+      runIdRef.current++;
+    };
+  }, []);
 
   // สร้าง Set เพื่อการตรวจสอบสิ่งกีดขวางความเร็วระดับ O(1)
   const wallSet = useMemo(() => new Set(WALLS.map((w) => `${w.x},${w.y}`)), [WALLS]);
@@ -129,7 +133,7 @@ export function useGameMovement({
   const isSpike = (x: number, y: number) => spikeSet.has(`${x},${y}`);
 
   // ส่งสถานะเกมปัจจุบันผ่าน Socket.IO
-  const emitGameState = (stateOverrides: any = {}) => {
+  const emitGameState = (stateOverrides: Record<string, unknown> = {}) => {
     if (role === "driver" && socket) {
       socket.emit("sync_game_state", {
         playerX,
@@ -164,7 +168,6 @@ export function useGameMovement({
     const { commandBlocks, blockTypes, totalBlocks: blocksToUse } = extractWorkspaceCommands(workspaceRef.current);
     if (commandBlocks.length === 0) return;
 
-    let runSuccess = false;
     let runFailReason: string | null = null;
     let latestError: string | null = null;
 
@@ -194,8 +197,8 @@ export function useGameMovement({
       else if (cmd === "move_left") { nextX--; currentDirection = "left"; }
       else if (cmd === "move_right") { nextX++; currentDirection = "right"; }
 
-      nextX = Math.max(0, Math.min(14, nextX));
-      nextY = Math.max(0, Math.min(14, nextY));
+      nextX = Math.max(0, Math.min(physicalSize - 1, nextX));
+      nextY = Math.max(0, Math.min(physicalSize - 1, nextY));
 
       if (!isWall(nextX, nextY) && !isRock(nextX, nextY)) {
         currentX = nextX;
@@ -258,7 +261,7 @@ export function useGameMovement({
 
       if (isTrap(currentX, currentY)) {
         runFailReason = "fell_in_trap";
-        latestError = "Fall In Trap";
+        latestError = "Fall In Hole";
         setExecutionError(latestError);
         if (socket && !isPractice) {
           socket.emit("obstacle_hit", { type: "trap", x: currentX, y: currentY, playerName: username });
@@ -292,29 +295,29 @@ export function useGameMovement({
       }
 
       if (!isPractice && currentX === GOAL.x && currentY === GOAL.y) {
-        runSuccess = true;
         setIsWin(true);
         const nextQuota = availableQuotaRef.current - blocksToUse;
         if (socket) {
           socket.emit("run_result", { blocks: blockTypes, success: true, failReason: null });
           socket.emit("game_win");
-          const timeUsed = Math.max(0, DUNGEON_TIME - dungeonTimeLeft);
+          const timeUsed = Math.max(0, dungeonTime - dungeonTimeLeft);
           socket.emit("end_game", {
             result: "win",
             timeUsed,
             blocksUsed: maxBlocks - nextQuota
           });
         }
-        workspaceRef.current.highlightBlock(null);
+        workspaceRef.current?.highlightBlock(null);
         if (socket) socket.emit("highlight_block", null);
 
         await sleep(500);
+        if (runIdRef.current !== currentRunId) return;
         setIsWin(true);
 
         availableQuotaRef.current = nextQuota;
         setAvailableQuota(nextQuota);
         setBlocksLeft(nextQuota);
-        workspaceRef.current.clear();
+        workspaceRef.current?.clear();
 
         emitGameState({
           playerX: currentX, playerY: currentY, direction: currentDirection,
@@ -324,19 +327,20 @@ export function useGameMovement({
       }
     }
 
-    workspaceRef.current.highlightBlock(null);
+    workspaceRef.current?.highlightBlock(null);
     if (socket) socket.emit("highlight_block", null);
 
     await sleep(500);
+    if (runIdRef.current !== currentRunId) return;
 
     // ตอนฝึกสอน (isPractice) ไม่ลดจำนวนบล็อกที่เหลือ
     const nextQuota = isPractice ? maxBlocks : availableQuotaRef.current - blocksToUse;
     availableQuotaRef.current = nextQuota;
     setAvailableQuota(nextQuota);
     setBlocksLeft(nextQuota);
-    workspaceRef.current.clear();
+    workspaceRef.current?.clear();
 
-    if (!isPractice && socket && blockTypes.length > 0 && !runSuccess) {
+    if (!isPractice && socket && blockTypes.length > 0) {
       socket.emit("run_result", { blocks: blockTypes, success: false, failReason: runFailReason });
     }
 
@@ -344,7 +348,7 @@ export function useGameMovement({
       setIsLose(true);
       setLoseReason("blocks");
       if (socket) {
-        const timeUsed = Math.max(0, DUNGEON_TIME - dungeonTimeLeft);
+        const timeUsed = Math.max(0, dungeonTime - dungeonTimeLeft);
         socket.emit("end_game", {
           result: "lose_blocks",
           timeUsed,
@@ -374,8 +378,8 @@ export function useGameMovement({
     setIsWin(false);
     setIsLose(false);
     setLoseReason(null);
-    setDungeonTimeLeft(DUNGEON_TIME);
-    setSwapTimeLeft(SWAP_TIME);
+    setDungeonTimeLeft(dungeonTime);
+    setSwapTimeLeft(swapTime);
 
     if (workspaceRef.current) {
       workspaceRef.current.highlightBlock(null);
@@ -396,14 +400,14 @@ export function useGameMovement({
         playerX: START.x, playerY: START.y, direction: "up",
         blocksLeft: maxBlocks, availableQuota: maxBlocks,
         isWin: false, isLose: false, loseReason: null,
-        dungeonTimeLeft: DUNGEON_TIME, swapTimeLeft: SWAP_TIME, reset: true,
+        dungeonTimeLeft: dungeonTime, swapTimeLeft: swapTime, reset: true,
       });
       socket.emit("sync_blockly", "<xml></xml>");
 
       socket.emit("reset_chat");
       socket.emit("reset_game");
     }
-  }, [isHost, socket, START.x, START.y, maxBlocks, setPlayerX, setPlayerY, setDirection, setIsWin, setIsLose, setLoseReason, setDungeonTimeLeft, setSwapTimeLeft, workspaceRef, availableQuotaRef, setAvailableQuota, setBlocksLeft, setPanelKey]);
+  }, [isHost, socket, START.x, START.y, maxBlocks, dungeonTime, swapTime, setPlayerX, setPlayerY, setDirection, setIsWin, setIsLose, setLoseReason, setDungeonTimeLeft, setSwapTimeLeft, workspaceRef, availableQuotaRef, setAvailableQuota, setBlocksLeft, setPanelKey]);
 
   return { runProgram, resetGameToNewStart, emitGameState };
 }

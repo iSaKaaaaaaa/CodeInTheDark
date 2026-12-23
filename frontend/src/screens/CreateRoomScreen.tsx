@@ -10,7 +10,7 @@ import TopRightMenu from "../components/TopRightMenu";
  * - ปุ่ม Start Game เมื่อผู้เล่นครบ 2 คน (เฉพาะ Host ที่มีสิทธิ์สั่งเริ่ม)
  */
 export default function CreateRoomScreen() {
-  const { username, roomCode, role, players, leaveRoom, createRoom, startGame, isPublic, setRoomVisibility } = useSocketStore();
+  const { username, roomCode, role, players, leaveRoom, createRoom, openStageSelect, isPublic, setRoomVisibility } = useSocketStore();
   const isHost = players.length > 0 ? players[0].username === username : role === 'driver';
   const [copied, setCopied] = useState(false);
 
@@ -252,16 +252,6 @@ export default function CreateRoomScreen() {
                         </span>
                       </div>
                     </div>
-                    <span
-                      className="text-xs sm:text-sm font-bold px-3 py-1 rounded-lg font-game-sub uppercase tracking-wider"
-                      style={{
-                        color: '#2B6CB0',
-                        background: 'rgba(43, 108, 176, 0.12)',
-                        border: '2px solid rgba(43, 108, 176, 0.35)',
-                      }}
-                    >
-                      READY
-                    </span>
                   </>
                 ) : (
                   <div className="w-full flex flex-col items-center py-2 sm:py-2.5 gap-1">
@@ -287,13 +277,13 @@ export default function CreateRoomScreen() {
             <div className="w-full flex justify-center">
               {isHost ? (
                 <button
-                  onClick={startGame}
+                  onClick={openStageSelect}
                   disabled={players.length < 2}
                   className="bg-[#b45309] hover:bg-[#d97706] disabled:bg-[#8B6F3A] disabled:opacity-50 disabled:cursor-not-allowed text-[#fffbeb] font-bold text-base sm:text-lg px-12 sm:px-16 py-3 sm:py-3.5 rounded-2xl border-b-[4px] border-r-[4px] border-t-2 border-l-2 border-[#382503] shadow-[0_5px_0px_#2a1b12] active:translate-y-[4px] active:border-b-0 active:border-r-0 active:shadow-none transition-all duration-75 uppercase tracking-wide relative overflow-hidden font-bungee"
                   style={{ textShadow: "2px 2px 0px #000" }}
                 >
                   <span className="absolute inset-0 border-t-2 border-l-2 border-white/20 rounded-xl pointer-events-none" />
-                  <span className="relative z-10">START GAME ➔</span>
+                  <span className="relative z-10">SELECT STAGE</span>
                 </button>
               ) : (
                 <div
@@ -302,7 +292,7 @@ export default function CreateRoomScreen() {
                     background: 'linear-gradient(135deg, rgba(244,222,179,0.6) 0%, rgba(222,194,140,0.6) 100%)',
                   }}
                 >
-                  Waiting for host to start...
+                  Waiting for host to choose stage...
                 </div>
               )}
             </div>

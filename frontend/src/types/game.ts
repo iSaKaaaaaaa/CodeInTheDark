@@ -10,6 +10,19 @@ export interface Position {
 /** โครงสร้างข้อมูลแผนที่เขาวงกตที่ได้รับจากเซิร์ฟเวอร์ */
 export interface MapData {
   seed?: number;
+  stageId?: string;
+  part?: number;
+  playableSize?: number;
+  physicalSize?: number;
+  isTutorial?: boolean;
+  fogRadius?: number;
+  maxBlocks?: number;
+  dungeonTime?: number;
+  swapTime?: number;
+  lives?: number;
+  trapsEnabled?: boolean;
+  braidRatio?: number;
+  hostInitialRole?: Role;
   map: string[];
   walls: Position[];
   traps: Position[];

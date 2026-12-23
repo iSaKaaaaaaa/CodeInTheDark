@@ -18,7 +18,7 @@ export default function TopRightMenu({ inline = false }: TopRightMenuProps) {
     coins,
     disconnect,
     currentScreen,
-    leaveStage,
+    returnToStageSelect,
     isMuted,
     toggleMute,
     volume,
@@ -32,7 +32,7 @@ export default function TopRightMenu({ inline = false }: TopRightMenuProps) {
 
   const handleAction = () => {
     if (isGame) {
-      leaveStage();
+      returnToStageSelect();
     } else {
       disconnect();
     }
@@ -135,7 +135,7 @@ export default function TopRightMenu({ inline = false }: TopRightMenuProps) {
                     Leave Stage?
                   </h3>
                   <p className="text-center text-sm sm:text-base text-[#5c2e0b] font-game-body font-medium leading-relaxed">
-                    Are you sure you want to leave the current dungeon stage and return to lobby?
+                    Are you sure you want to leave the current dungeon stage and return to Stage Select?
                   </p>
                 </div>
                 <div className="relative z-10 flex items-center justify-center gap-4 w-full pt-2 font-game-sub">
@@ -263,7 +263,7 @@ export default function TopRightMenu({ inline = false }: TopRightMenuProps) {
                 </h3>
                 <p className="text-center text-sm sm:text-base text-[#5c2e0b] font-game-body font-medium leading-relaxed">
                   {isGame
-                    ? "Are you sure you want to exit the stage and return to the waiting lobby?"
+                    ? "Are you sure you want to leave the current dungeon stage and return to Stage Select?"
                     : "Are you sure you want to log out of your account session?"}
                 </p>
                 <div className="flex gap-3 sm:gap-4 w-full mt-3 font-game-sub">

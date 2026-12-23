@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
-import { ChatLogEntry, RunAttempt } from "./types";
+import { ChatLogEntry, RunAttempt, UserInfo } from "./types";
 import { GeneratedMap } from "./utils/mapGenerator";
-import { User } from "./models/User";
+import { User, IUser } from "./models/User";
 import { MapModel } from "./models/Map";
 import { GameSession } from "./models/GameSession";
 import { MatchLog } from "./models/MatchLog";
@@ -56,8 +56,9 @@ export async function saveChatLog(
     blocksUsed: number;
     failReason?: string;
   },
-  mapData?: GeneratedMap
-): Promise<Map<string, number> | null> {
+  mapData?: GeneratedMap,
+  orderedUsers?: UserInfo[]
+): Promise<Map<string, { coins: number; clearedStages: string[] }> | null> {
   const logs = chatLogs.get(roomCode) || [];
   const attempts = runAttemptsMap.get(roomCode) || [];
 
@@ -68,17 +69,53 @@ export async function saveChatLog(
     return null;
   }
 
-  const updatedCoins = new Map<string, number>();
+  const updatedProgression = new Map<string, { coins: number; clearedStages: string[] }>();
+  let session: mongoose.ClientSession | null = null;
 
   try {
-    const session = await mongoose.startSession();
+    session = await mongoose.startSession();
     await session.withTransaction(async () => {
-      // 1. ค้นหาผู้เล่นในห้องจากฐานข้อมูล
-      const users = await User.find({ username: { $in: playerNames } }).session(session);
+      // 1. ค้นหาผู้เล่นในห้องจากฐานข้อมูลโดยเรียงลำดับ Host -> Joiner อย่างแน่นอน
+      const orderedTargets: { username: string; authenticatedUserId?: string }[] =
+        orderedUsers && orderedUsers.length > 0
+          ? orderedUsers
+          : playerNames.map((username) => ({ username }));
+
+      const validObjectIds = orderedTargets
+        .map((t) => t.authenticatedUserId)
+        .filter((id): id is string => Boolean(id && mongoose.Types.ObjectId.isValid(id)));
+
+      const queryConditions: Record<string, unknown>[] = [];
+      if (validObjectIds.length > 0) {
+        queryConditions.push({ _id: { $in: validObjectIds } });
+      }
+      if (playerNames.length > 0) {
+        queryConditions.push({ username: { $in: playerNames } });
+      }
+      if (queryConditions.length === 0) throw new Error("No players found");
+
+      const users = await User.find(
+        queryConditions.length === 1 ? queryConditions[0] : { $or: queryConditions }
+      ).session(session!);
       if (users.length === 0) throw new Error("No players found");
 
-      const hostId = users[0]._id;
-      const joinerId = users.length > 1 ? users[1]._id : users[0]._id;
+      const matchTargetToUser = (target?: { username: string; authenticatedUserId?: string }): IUser | undefined => {
+        if (!target) return undefined;
+        if (target.authenticatedUserId) {
+          const byId = users.find((u) => String(u._id) === target.authenticatedUserId);
+          if (byId) return byId;
+        }
+        return users.find((u) => u.username === target.username);
+      };
+
+      const hostUser = matchTargetToUser(orderedTargets[0]) || users[0];
+      const joinerUser =
+        (orderedTargets.length > 1 ? matchTargetToUser(orderedTargets[1]) : undefined) ||
+        users.find((u) => String(u._id) !== String(hostUser._id)) ||
+        hostUser;
+
+      const hostId = hostUser._id;
+      const joinerId = joinerUser._id;
 
       // 2. ปรับปรุงสถิติการเล่นของแผนที่ (UPSERT)
       const isSuccess = gameMetrics.result === 'win';
@@ -109,6 +146,7 @@ export async function saveChatLog(
         hostId,
         joinerId,
         mapSeed: String(mapData.seed),
+        stageId: mapData.stageId || undefined,
         result: gameMetrics.result,
         failReason: gameMetrics.failReason || undefined,
         timeUsedSeconds: gameMetrics.timeUsed,
@@ -134,8 +172,15 @@ export async function saveChatLog(
         })),
       }], { session });
 
-      // 6. อัปเดตสถิติผู้เล่น มอบเหรียญรางวัล และบันทึกประวัติธุรกรรม
-      for (const user of users) {
+      // 6. อัปเดตสถิติผู้เล่น มอบเหรียญรางวัล ด่านที่ผ่าน และบันทึกประวัติธุรกรรม
+      const distinctUsers: IUser[] = [];
+      for (const candidate of [hostUser, joinerUser, ...users]) {
+        if (!distinctUsers.some((u) => String(u._id) === String(candidate._id))) {
+          distinctUsers.push(candidate);
+        }
+      }
+
+      for (const user of distinctUsers) {
         user.totalGames += 1;
         let reward = 0;
         let reason = "";
@@ -144,6 +189,15 @@ export async function saveChatLog(
           user.totalWins += 1;
           reward = 50; // ชนะเกมได้รับ +50 Coins
           reason = "win_reward";
+
+          if (mapData.stageId) {
+            if (!user.clearedStages) {
+              user.clearedStages = [];
+            }
+            if (!user.clearedStages.includes(mapData.stageId)) {
+              user.clearedStages.push(mapData.stageId);
+            }
+          }
         } else {
           reward = 10; // แพ้เกมได้รับ +10 Coins
           reason = "play_reward";
@@ -154,8 +208,13 @@ export async function saveChatLog(
 
         await user.save({ session });
 
+        const progPayload = {
+          coins: user.coins,
+          clearedStages: [...(user.clearedStages || [])],
+        };
+        updatedProgression.set(String(user._id), progPayload);
         if (user.username) {
-          updatedCoins.set(user.username, user.coins);
+          updatedProgression.set(user.username, progPayload);
         }
 
         await EconomyLog.create([{
@@ -167,13 +226,15 @@ export async function saveChatLog(
         }], { session });
       }
     });
-    session.endSession();
     console.log(`Saved GameSession for room ${roomCode} successfully!`);
-    return updatedCoins;
+    return updatedProgression;
   } catch (err) {
     console.error("Failed to save game session to MongoDB:", err);
     return null;
   } finally {
+    if (session) {
+      await session.endSession();
+    }
     chatLogs.delete(roomCode);
     runAttemptsMap.delete(roomCode);
   }

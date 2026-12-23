@@ -4,10 +4,12 @@ interface GameHeaderProps {
   role?: string;
   dungeonTime?: string;
   dungeonTimeLeft?: number;
+  dungeonTimeTotal?: number;
   swapTime?: string;
   swapProgress?: number;
   swapTimeLeft?: number;
   blocksLeft?: number;
+  stageId?: string;
 }
 
 /**
@@ -21,10 +23,12 @@ export default function GameHeader({
   role = "DRIVER",
   dungeonTime = "5:00",
   dungeonTimeLeft = 300,
+  dungeonTimeTotal = 300,
   swapTime = "02:00",
   swapProgress = 100,
   swapTimeLeft,
   blocksLeft,
+  stageId,
 }: GameHeaderProps) {
   const isDriver = role.toUpperCase().includes("DRIVER");
 
@@ -53,12 +57,12 @@ export default function GameHeader({
   const isStageCritical = dungeonTimeLeft <= 30 && dungeonTimeLeft > 10;
   const isStageWarning = dungeonTimeLeft <= 60 && dungeonTimeLeft > 30;
   const isStageCaution = dungeonTimeLeft <= 150 && dungeonTimeLeft > 60;
-  const stageProgress = Math.max(0, Math.min(100, (dungeonTimeLeft / 300) * 100));
+  const stageProgress = Math.max(0, Math.min(100, (dungeonTimeLeft / Math.max(1, dungeonTimeTotal)) * 100));
 
   return (
-    <header className="w-full flex flex-col md:flex-row items-center justify-between gap-2 md:gap-3 font-game-body">
-      {/* ─── กลุ่มฝั่งซ้ายและตรงกลาง: บทบาทผู้เล่น และแถบนับถอยหลัง Role Swap ─── */}
-      <div className="w-full md:w-auto flex flex-col sm:flex-row items-start sm:items-center gap-2 md:gap-3.5 lg:gap-5 flex-1 min-w-0">
+    <header className="w-full flex flex-col md:grid md:grid-cols-[2.2fr_5fr_2.8fr] xl:grid-cols-[2.1fr_5.2fr_2.7fr] items-stretch md:items-center gap-2 md:gap-2.5 lg:gap-3 font-game-body">
+      {/* ─── กลุ่มฝั่งซ้ายและตรงกลาง (Span 2 คอลัมน์แรก): บทบาทผู้เล่น และแถบนับถอยหลัง Role Swap ─── */}
+      <div className="w-full md:col-span-2 flex flex-col sm:flex-row items-start sm:items-center gap-2 md:gap-3.5 lg:gap-5 min-w-0">
         {/* ป้ายแสดงบทบาทและเป้าหมาย */}
         <div className="flex flex-col items-start shrink-0 px-1 max-w-full">
           <h1
@@ -157,8 +161,28 @@ export default function GameHeader({
         </div>
       </div>
 
-      {/* ─── กลุ่มฝั่งขวา: STAGE TIME และปุ่มเมนูระบบ ─── */}
-      <div className="flex items-stretch justify-end gap-2 sm:gap-2.5 shrink-0">
+      {/* ─── กลุ่มฝั่งขวา (ตรงความกว้างคอลัมน์ TOOLBOX | WORKSPACE เป๊ะ): STAGE BADGE, STAGE TIME และปุ่มเมนูระบบ ─── */}
+      <div className="w-full md:col-span-1 flex items-stretch justify-between gap-2 min-w-0">
+        {stageId && (
+          <div className="flex-1 min-w-[68px] bg-[#140b06]/95 border-2 border-[#8B5E3C]/80 rounded-2xl px-2.5 py-1.5 shadow-xl backdrop-blur-md flex flex-col items-center justify-center">
+            <span
+              style={{ fontSize: "clamp(10px, min(0.85vw, 1.5vh), 14px)" }}
+              className="text-[#fde68a]/90 font-bold font-game-sub uppercase tracking-wider leading-none mb-1 whitespace-nowrap"
+            >
+              STAGE
+            </span>
+            <span
+              className="text-amber-300 font-pixel font-bold tracking-wider leading-none whitespace-nowrap"
+              style={{
+                fontSize: "clamp(20px, min(2.1vw, 3.6vh), 34px)",
+                textShadow: "2px 2px 0px #451a03, 3px 3px 0px #000",
+              }}
+            >
+              {stageId}
+            </span>
+          </div>
+        )}
+
         {/* ตัวนับโควตาบล็อกที่เหลือ */}
         {blocksLeft !== undefined && (
           <div className="bg-[#140b06]/95 border-2 border-[#8B5E3C]/80 rounded-xl px-3 py-1.5 shadow-xl backdrop-blur-md flex flex-col items-center justify-center min-w-[72px]">
@@ -177,8 +201,8 @@ export default function GameHeader({
         {/* กล่องเวลารวมดันเจี้ยน (เปลี่ยนสีตามความเร่งด่วน เขียว -> เหลือง -> ส้ม -> แดง) */}
         <div
           style={{
-            minWidth: "clamp(124px, 13vw, 225px)",
-            padding: "clamp(5px, 0.8vh, 9px) clamp(12px, 1.4vw, 26px)",
+            minWidth: "clamp(104px, 11vw, 190px)",
+            padding: "clamp(5px, 0.8vh, 9px) clamp(10px, 1.1vw, 20px)",
           }}
           className={`border-2 rounded-2xl backdrop-blur-md flex flex-col items-center justify-center transition-all duration-300 relative overflow-hidden ${
             isStageFinal || isStageCritical

@@ -1,6 +1,21 @@
+import { StageConfig } from "../config/stages";
+
 /** โครงสร้างข้อมูลแผนที่เขาวงกตที่ถูกสุ่มสร้างขึ้น */
 export interface GeneratedMap {
   seed: number;
+  stageId: string;
+  part: number;
+  playableSize: number;
+  physicalSize: number;
+  isTutorial: boolean;
+  fogRadius: number;
+  maxBlocks: number;
+  dungeonTime: number;
+  swapTime: number;
+  lives: number;
+  trapsEnabled: boolean;
+  braidRatio: number;
+  hostInitialRole?: "driver" | "navigator";
   map: string[];
   walls: { x: number; y: number }[];
   traps: { x: number; y: number }[];
@@ -8,6 +23,16 @@ export interface GeneratedMap {
   spikes: { x: number; y: number }[];
   start: { x: number; y: number };
   goal: { x: number; y: number };
+}
+
+const COL_LABELS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M"];
+
+/** แปลงพิกัด Physical (1..playableSize) เป็นรูปแบบคอลัมน์ตัวอักษรและแถวตัวเลข เช่น (A,1) */
+export function formatBoardCoord(x: number, y: number, playableSize = 13): string {
+  const maxCoord = Math.max(1, Math.min(COL_LABELS.length, playableSize));
+  const col = COL_LABELS[Math.max(1, Math.min(maxCoord, x)) - 1] ?? "A";
+  const row = Math.max(1, Math.min(maxCoord, y));
+  return `(${col},${row})`;
 }
 
 /** ตัวสร้างตัวเลขสุ่มแบบกำหนด Seed เพื่อให้ผลลัพธ์การสร้างแผนที่เหมือนเดิมทุกครั้งจาก Seed เดียวกัน */
@@ -165,6 +190,64 @@ function generateGrowingTree(
   return adjacency;
 }
 
+/**
+ * เปิดกำแพงเพิ่มเติมตามค่า braidRatio เพื่อสร้างทางแยก/ทางลัด (Loops)
+ * โดยให้ความสำคัญกับเซลล์ทางตัน (degree === 1) ก่อน
+ */
+function applyBraiding(
+  logicalWidth: number,
+  logicalHeight: number,
+  adjacency: Map<string, Set<string>>,
+  braidRatio: number,
+  rng: SeededRandom
+): void {
+  if (braidRatio <= 0) return;
+
+  const logicalEdgeCandidates: [string, string][] = [];
+  for (let y = 0; y < logicalHeight; y++) {
+    for (let x = 0; x < logicalWidth; x++) {
+      const k1 = `${x},${y}`;
+      if (x + 1 < logicalWidth) {
+        const k2 = `${x + 1},${y}`;
+        if (!adjacency.get(k1)?.has(k2)) {
+          logicalEdgeCandidates.push([k1, k2]);
+        }
+      }
+      if (y + 1 < logicalHeight) {
+        const k2 = `${x},${y + 1}`;
+        if (!adjacency.get(k1)?.has(k2)) {
+          logicalEdgeCandidates.push([k1, k2]);
+        }
+      }
+    }
+  }
+
+  const targetOpen = Math.min(
+    logicalEdgeCandidates.length,
+    Math.max(0, Math.round(braidRatio * logicalEdgeCandidates.length))
+  );
+  if (targetOpen === 0) return;
+
+  const remaining = shuffle(logicalEdgeCandidates, rng);
+  const degreeOf = (k: string) => adjacency.get(k)?.size ?? 0;
+
+  for (let opened = 0; opened < targetOpen && remaining.length > 0; opened++) {
+    let idx = remaining.findIndex(([a, b]) => degreeOf(a) === 1 && degreeOf(b) === 1);
+    if (idx === -1) {
+      idx = remaining.findIndex(([a, b]) => degreeOf(a) === 1 || degreeOf(b) === 1);
+    }
+    if (idx === -1) {
+      idx = 0;
+    }
+
+    const [a, b] = remaining.splice(idx, 1)[0];
+    if (!adjacency.has(a)) adjacency.set(a, new Set());
+    if (!adjacency.has(b)) adjacency.set(b, new Set());
+    adjacency.get(a)!.add(b);
+    adjacency.get(b)!.add(a);
+  }
+}
+
 /** ค้นหาเส้นทางที่สั้นที่สุดจากจุดเริ่มต้นไปยังเป้าหมายเพื่อป้องกันไม่ให้วางสิ่งกีดขวางทับ */
 function findShortestPath(
   start: { x: number; y: number },
@@ -202,6 +285,48 @@ function findShortestPath(
   return new Set();
 }
 
+/**
+ * ค้นหาเส้นทางอ้อม (Detour Path) ที่หลีกเลี่ยงช่องภายในอย่างน้อย 1 ช่องของเส้นทางที่สั้นที่สุด
+ * เพื่อใช้ล็อกเป็นเส้นทางปลอดภัย และนำกับดักไปเฝ้าเส้นทางลัดแทน
+ */
+function findDetourPath(
+  start: { x: number; y: number },
+  goal: { x: number; y: number },
+  walkable: Set<string>,
+  shortestPath: Set<string>,
+  excludedFromBlocking: Set<string>,
+  rng: SeededRandom
+): Set<string> | null {
+  const internalShortestTiles = Array.from(shortestPath).filter(
+    (k) => !excludedFromBlocking.has(k)
+  );
+  if (internalShortestTiles.length === 0) return null;
+
+  const shuffledTiles = shuffle(internalShortestTiles, rng);
+  let bestDetour: Set<string> | null = null;
+  let bestShortcutCount = -1;
+
+  for (const blockedTile of shuffledTiles) {
+    const walkableWithoutTile = new Set(walkable);
+    walkableWithoutTile.delete(blockedTile);
+    const candidate = findShortestPath(start, goal, walkableWithoutTile);
+    if (candidate.size > 0) {
+      let shortcutCount = 0;
+      for (const k of shortestPath) {
+        if (!candidate.has(k) && !excludedFromBlocking.has(k)) {
+          shortcutCount++;
+        }
+      }
+      if (shortcutCount > bestShortcutCount) {
+        bestShortcutCount = shortcutCount;
+        bestDetour = candidate;
+      }
+    }
+  }
+
+  return bestDetour;
+}
+
 /** สลับตำแหน่งข้อมูลในอาเรย์แบบสุ่ม */
 function shuffle<T>(array: T[], rng: SeededRandom): T[] {
   const arr = [...array];
@@ -212,19 +337,51 @@ function shuffle<T>(array: T[], rng: SeededRandom): T[] {
   return arr;
 }
 
-/**
- * ฟังก์ชันหลักในการสร้างแผนที่เขาวงกต 15x15:
- * 1. คำนวณ Logical Grid (7x7) และขยายเป็น Physical Grid (15x15)
- * 2. สุ่มสร้างเส้นทางเขาวงกตและหาตำแหน่ง Goal ที่เหมาะสม
- * 3. หาเส้นทางที่สั้นที่สุด (Optimal Path) เพื่อสงวนไว้เป็นทางเดินที่ปลอดภัย
- * 4. สุ่มวางสิ่งกีดขวาง (หลุมพราง, หิน, หนาม) ในเส้นทางแยกหรือทางตัน
- * 5. ประกอบตารางสตริงและรวบรวมพิกัดอุปสรรคทั้งหมด
- */
-export function generateMap(
-  physicalWidth: number,
-  physicalHeight: number,
-  seed?: number
-): GeneratedMap {
+interface InternalMapOptions {
+  physicalWidth: number;
+  physicalHeight: number;
+  seed?: number;
+  stageId: string;
+  part: number;
+  playableSize: number;
+  isTutorial: boolean;
+  newestProbability: number;
+  braidRatio: number;
+  goalDistRange: [number, number];
+  trapsEnabled: boolean;
+  numTraps: number;
+  numRocks: number;
+  numSpikes: number;
+  maxBlocks: number;
+  dungeonTime: number;
+  swapTime: number;
+  fogRadius: number;
+  lives: number;
+}
+
+function buildGeneratedMap(options: InternalMapOptions): GeneratedMap {
+  const {
+    physicalWidth,
+    physicalHeight,
+    seed,
+    stageId,
+    part,
+    playableSize,
+    isTutorial,
+    newestProbability,
+    braidRatio,
+    goalDistRange,
+    trapsEnabled,
+    numTraps,
+    numRocks,
+    numSpikes,
+    maxBlocks,
+    dungeonTime,
+    swapTime,
+    fogRadius,
+    lives,
+  } = options;
+
   const resolvedSeed = seed !== undefined ? seed : Math.floor(Math.random() * 1000000);
   const rng = new SeededRandom(resolvedSeed);
 
@@ -232,8 +389,6 @@ export function generateMap(
   const logicalHeight = Math.floor((physicalHeight - 1) / 2);
 
   const { startPhysical, startLogical } = chooseStartNode(logicalWidth, logicalHeight, rng);
-
-  const newestProbability = 0.65;
 
   const logicalAdjacency = generateGrowingTree(
     logicalWidth,
@@ -243,7 +398,15 @@ export function generateMap(
     newestProbability
   );
 
-  const goalPhysical = findGoalByDistance(startLogical, logicalAdjacency, rng, 12, 15);
+  applyBraiding(logicalWidth, logicalHeight, logicalAdjacency, braidRatio, rng);
+
+  const goalPhysical = findGoalByDistance(
+    startLogical,
+    logicalAdjacency,
+    rng,
+    goalDistRange[0],
+    goalDistRange[1]
+  );
 
   const walkable = new Set<string>();
   const toKey = (x: number, y: number) => `${x},${y}`;
@@ -263,10 +426,9 @@ export function generateMap(
     }
   }
 
-  // กำหนดตำแหน่งสิ่งกีดขวาง โดยไม่วางทับเส้นทางที่สั้นที่สุดและช่องรอบจุดเกิด
   const startKey = toKey(startPhysical.x, startPhysical.y);
   const goalKey = toKey(goalPhysical.x, goalPhysical.y);
-  const pathSet = findShortestPath(startPhysical, goalPhysical, walkable);
+  const shortestPath = findShortestPath(startPhysical, goalPhysical, walkable);
 
   const startNeighbors = new Set<string>();
   const dirs = [
@@ -279,28 +441,88 @@ export function generateMap(
     startNeighbors.add(toKey(startPhysical.x + dx, startPhysical.y + dy));
   }
 
-  const candidates = Array.from(walkable).filter((key) => {
-    return (
-      key !== startKey &&
-      key !== goalKey &&
-      !pathSet.has(key) &&
-      !startNeighbors.has(key)
+  const excludedTiles = new Set<string>([startKey, goalKey, ...startNeighbors]);
+
+  let trapsKeys: string[] = [];
+  let rocksKeys: string[] = [];
+  let spikesKeys: string[] = [];
+
+  if (trapsEnabled && numTraps + numRocks + numSpikes > 0) {
+    let guaranteedSafePath = shortestPath;
+    let prioritizedShortcutCells: string[] = [];
+
+    if (braidRatio > 0) {
+      const detourPath = findDetourPath(
+        startPhysical,
+        goalPhysical,
+        walkable,
+        shortestPath,
+        excludedTiles,
+        rng
+      );
+      if (detourPath && detourPath.size > 0) {
+        guaranteedSafePath = detourPath;
+        prioritizedShortcutCells = Array.from(shortestPath).filter(
+          (k) => !guaranteedSafePath.has(k) && !excludedTiles.has(k)
+        );
+      }
+    }
+
+    const shortcutSet = new Set(prioritizedShortcutCells);
+    const remainingSafeCandidates = Array.from(walkable).filter(
+      (k) =>
+        !guaranteedSafePath.has(k) &&
+        !shortcutSet.has(k) &&
+        !excludedTiles.has(k)
     );
-  });
 
-  const shuffledCandidates = shuffle(candidates, rng);
+    const orderedCandidates = [
+      ...shuffle(prioritizedShortcutCells, rng),
+      ...shuffle(remainingSafeCandidates, rng),
+    ];
 
-  // คำนวณจำนวนสิ่งกีดขวางแต่ละประเภทตามพื้นที่ทางตันที่ว่างอยู่
-  const numTraps = Math.min(3, Math.floor(shuffledCandidates.length / 3));
-  const numRocks = Math.min(3, Math.floor(shuffledCandidates.length / 3));
-  const numSpikes = Math.min(3, Math.floor(shuffledCandidates.length / 3));
+    // สร้างรายการชนิดสิ่งกีดขวางแบบสลับกันเพื่อไม่ให้ชนิดใดชนิดหนึ่งกระจุกตัวบนทางลัดทั้งหมด
+    const hazardTypes: ("T" | "R" | "S")[] = [];
+    let tRem = numTraps;
+    let rRem = numRocks;
+    let sRem = numSpikes;
+    while (tRem > 0 || rRem > 0 || sRem > 0) {
+      if (tRem > 0) {
+        hazardTypes.push("T");
+        tRem--;
+      }
+      if (rRem > 0) {
+        hazardTypes.push("R");
+        rRem--;
+      }
+      if (sRem > 0) {
+        hazardTypes.push("S");
+        sRem--;
+      }
+    }
 
-  const trapsKeys = shuffledCandidates.slice(0, numTraps);
-  const rocksKeys = shuffledCandidates.slice(numTraps, numTraps + numRocks);
-  const spikesKeys = shuffledCandidates.slice(
-    numTraps + numRocks,
-    numTraps + numRocks + numSpikes
-  );
+    const countToPlace = Math.min(hazardTypes.length, orderedCandidates.length);
+    const selectedCoords = orderedCandidates.slice(0, countToPlace);
+    const selectedTypes = shuffle(hazardTypes.slice(0, countToPlace), rng);
+
+    for (let i = 0; i < countToPlace; i++) {
+      const coordKey = selectedCoords[i];
+      const hType = selectedTypes[i];
+      if (hType === "T") trapsKeys.push(coordKey);
+      else if (hType === "R") rocksKeys.push(coordKey);
+      else spikesKeys.push(coordKey);
+    }
+  }
+
+  // ตรวจสอบความถูกต้องว่ามีเส้นทางปลอดกับดัก 100% จากจุดเริ่มต้นถึงเป้าหมายเสมอ
+  const walkableWithoutObstacles = new Set(walkable);
+  for (const k of trapsKeys) walkableWithoutObstacles.delete(k);
+  for (const k of rocksKeys) walkableWithoutObstacles.delete(k);
+  for (const k of spikesKeys) walkableWithoutObstacles.delete(k);
+
+  if (findShortestPath(startPhysical, goalPhysical, walkableWithoutObstacles).size === 0) {
+    throw new Error(`Map generation invariant failed for stage ${stageId}: no trap-free path exists.`);
+  }
 
   const keyToCoord = (key: string) => {
     const [x, y] = key.split(",").map(Number);
@@ -344,6 +566,18 @@ export function generateMap(
 
   return {
     seed: resolvedSeed,
+    stageId,
+    part,
+    playableSize,
+    physicalSize: physicalWidth,
+    isTutorial,
+    fogRadius,
+    maxBlocks,
+    dungeonTime,
+    swapTime,
+    lives,
+    trapsEnabled,
+    braidRatio,
     map: mapRows,
     walls,
     traps,
@@ -352,4 +586,65 @@ export function generateMap(
     start: startPhysical,
     goal: goalPhysical,
   };
+}
+
+/**
+ * ฟังก์ชันหลักในการสร้างแผนที่เขาวงกตแบบ Backwards-Compatible:
+ * 1. คำนวณ Logical Grid และขยายเป็น Physical Grid
+ * 2. สุ่มสร้างเส้นทางเขาวงกตและหาตำแหน่ง Goal ที่เหมาะสม
+ * 3. หาเส้นทางที่สั้นที่สุด (Optimal Path) เพื่อสงวนไว้เป็นทางเดินที่ปลอดภัย
+ * 4. สุ่มวางสิ่งกีดขวาง (หลุมพราง, หิน, หนาม) ในเส้นทางแยกหรือทางตัน
+ * 5. ประกอบตารางสตริงและรวบรวมพิกัดอุปสรรคทั้งหมด
+ */
+export function generateMap(
+  physicalWidth: number,
+  physicalHeight: number,
+  seed?: number
+): GeneratedMap {
+  return buildGeneratedMap({
+    physicalWidth,
+    physicalHeight,
+    seed,
+    stageId: "custom",
+    part: 0,
+    playableSize: Math.max(1, physicalWidth - 2),
+    isTutorial: false,
+    newestProbability: 0.65,
+    braidRatio: 0,
+    goalDistRange: [12, 15],
+    trapsEnabled: true,
+    numTraps: 3,
+    numRocks: 3,
+    numSpikes: 3,
+    maxBlocks: 50,
+    dungeonTime: 300,
+    swapTime: 120,
+    fogRadius: 5,
+    lives: 2,
+  });
+}
+
+/** สร้างแผนที่เขาวงกตตามสเปกของด่าน (StageConfig) */
+export function generateMapForStage(stage: StageConfig, seed?: number): GeneratedMap {
+  return buildGeneratedMap({
+    physicalWidth: stage.physicalSize,
+    physicalHeight: stage.physicalSize,
+    seed,
+    stageId: stage.id,
+    part: stage.part,
+    playableSize: stage.playableSize,
+    isTutorial: stage.isTutorial,
+    newestProbability: stage.newestProbability,
+    braidRatio: stage.braidRatio,
+    goalDistRange: stage.goalDistRange,
+    trapsEnabled: stage.trapsEnabled,
+    numTraps: stage.numTraps,
+    numRocks: stage.numRocks,
+    numSpikes: stage.numSpikes,
+    maxBlocks: stage.maxBlocks,
+    dungeonTime: stage.dungeonTime,
+    swapTime: stage.defaultSwapTime,
+    fogRadius: stage.fogRadius,
+    lives: stage.lives,
+  });
 }

@@ -6,6 +6,7 @@ export interface IGameSession extends Document {
   hostId: mongoose.Types.ObjectId;
   joinerId: mongoose.Types.ObjectId;
   mapSeed: string;
+  stageId?: string;
   result: 'win' | 'lose';
   failReason?: string;
   timeUsedSeconds: number;
@@ -21,6 +22,7 @@ const GameSessionSchema = new Schema<IGameSession>({
   hostId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   joinerId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   mapSeed: { type: String, ref: 'Map', required: true },
+  stageId: { type: String, default: null },
   result: { type: String, enum: ['win', 'lose'], required: true },
   failReason: { type: String, default: null },
   timeUsedSeconds: { type: Number, required: true },

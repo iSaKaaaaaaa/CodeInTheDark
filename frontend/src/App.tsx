@@ -5,6 +5,7 @@ import SetUsernameModal from "./screens/SetUsernameModal";
 import SelectPlayScreen from "./screens/SelectPlayScreen";
 import CreateRoomScreen from "./screens/CreateRoomScreen";
 import JoinRoomScreen from "./screens/JoinRoomScreen";
+import StageSelectScreen from "./screens/StageSelectScreen";
 import { useSocketStore } from "./store/useSocketStore";
 
 // Lazy load GameScreen เพื่อเพิ่มประสิทธิภาพในการโหลดหน้าเว็บครั้งแรก
@@ -80,6 +81,8 @@ export default function App() {
         return <CreateRoomScreen />;
       case 'join':
         return <JoinRoomScreen />;
+      case 'stage_select':
+        return <StageSelectScreen />;
       case 'game':
         return (
           <Suspense fallback={<div className="h-screen flex items-center justify-center text-white bg-black font-pixel text-2xl">Loading...</div>}>

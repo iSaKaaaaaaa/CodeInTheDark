@@ -3,6 +3,7 @@ import * as Blockly from "blockly";
 import { useSocketStore } from "../store/useSocketStore";
 
 import { MAX_BLOCKS, DUNGEON_TIME, SWAP_TIME } from "../constants/game";
+import { getNextStageId, getStageById } from "../config/stages";
 
 import { useTutorial } from "../hooks/useTutorial";
 import { describeArea } from "../utils/mapLocation";
@@ -122,13 +123,22 @@ export default function GameScreen() {
     return <div className="h-screen flex items-center justify-center text-white bg-black font-game-sub text-2xl">Generating Map...</div>;
   }
 
-  return <GameContent mapData={serverMapData} />;
+  return <GameContent key={`${serverMapData.stageId || 'stage'}-${serverMapData.seed ?? 0}`} mapData={serverMapData} />;
 }
 
 function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSocketStore.getState>['mapData']> }) {
-  const { username, socket, role, setRole, startGame, dungeonTimeLeft, setDungeonTimeLeft, swapTimeLeft, setSwapTimeLeft, players, leaveStage } = useSocketStore();
+  const { username, socket, role, setRole, startGame, returnToStageSelect, leaveRoom, dungeonTimeLeft, setDungeonTimeLeft, swapTimeLeft, setSwapTimeLeft, players } = useSocketStore();
   const isHost = players.length > 0 ? players[0].username === username : role === 'driver';
   const { walls: WALLS, start: START, goal: GOAL } = mapData;
+
+  const stageId = mapData.stageId ?? "1-1";
+  const playableSize = mapData.playableSize ?? 13;
+  const physicalSize = mapData.physicalSize ?? (playableSize + 2);
+  const stageMaxBlocks = mapData.maxBlocks ?? MAX_BLOCKS;
+  const stageDungeonTime = mapData.dungeonTime ?? DUNGEON_TIME;
+  const stageSwapTime = mapData.swapTime ?? SWAP_TIME;
+  const stageFogRadius = mapData.fogRadius ?? 5;
+  const isTutorialStage = mapData.isTutorial ?? (stageId === "1-1");
 
   const workspaceRef = useRef<Blockly.WorkspaceSvg | null>(null);
   const [playerX, setPlayerX] = useState(START.x);
@@ -138,15 +148,23 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
   const [isLose, setIsLose] = useState(false);
   const [loseReason, setLoseReason] = useState<"blocks" | "time" | null>(null);
   const [panelKey, setPanelKey] = useState(0);
-  const [availableQuota, setAvailableQuota] = useState(MAX_BLOCKS);
-  const [blocksLeft, setBlocksLeft] = useState(MAX_BLOCKS);
+  const [availableQuota, setAvailableQuota] = useState(stageMaxBlocks);
+  const [blocksLeft, setBlocksLeft] = useState(stageMaxBlocks);
   const [executionError, setExecutionError] = useState<string | null>(null);
   const [showSwapAlert, setShowSwapAlert] = useState(false);
+  const [showTrapIntro, setShowTrapIntro] = useState(() => {
+    return stageId === "2-1" && sessionStorage.getItem("trapIntroSeen_2_1") !== "true";
+  });
+
+  const dismissTrapIntro = useCallback(() => {
+    sessionStorage.setItem("trapIntroSeen_2_1", "true");
+    setShowTrapIntro(false);
+  }, []);
 
   const isWinRef = useRef(false);
   const isLoseRef = useRef(false);
   const roleRef = useRef(role);
-  const availableQuotaRef = useRef(MAX_BLOCKS);
+  const availableQuotaRef = useRef(stageMaxBlocks);
 
   useEffect(() => { isWinRef.current = isWin; isLoseRef.current = isLose; roleRef.current = role; }, [isWin, isLose, role]);
   useEffect(() => { availableQuotaRef.current = availableQuota; if (workspaceRef.current) workspaceRef.current.options.maxBlocks = availableQuota; }, [availableQuota]);
@@ -162,17 +180,17 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
 
   // Calculate human-readable coordinate string for goal (e.g. "G1", "F8")
   const goalCoord = useMemo(() => {
-    const colLabels = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M"];
+    const colLabels = "ABCDEFGHIJKLM".slice(0, playableSize).split("");
     const goalInnerX = GOAL.x - 1;
     const goalInnerY = GOAL.y - 1;
-    if (goalInnerX >= 0 && goalInnerX < 13 && goalInnerY >= 0 && goalInnerY < 13) {
+    if (goalInnerX >= 0 && goalInnerX < playableSize && goalInnerY >= 0 && goalInnerY < playableSize) {
       return `${colLabels[goalInnerX]}${goalInnerY + 1}`;
     }
     return `(${GOAL.x},${GOAL.y})`;
-  }, [GOAL.x, GOAL.y]);
+  }, [GOAL.x, GOAL.y, playableSize]);
 
   // Where the goal sits (corner / edge / middle) so hints work wherever the flag is
-  const goalArea = useMemo(() => describeArea(GOAL.x, GOAL.y), [GOAL.x, GOAL.y]);
+  const goalArea = useMemo(() => describeArea(GOAL.x, GOAL.y, playableSize), [GOAL.x, GOAL.y, playableSize]);
 
   // Every Driver-only obstacle (any type) counts for the hazard mission
   const hazards = useMemo(
@@ -194,6 +212,7 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
     chatDone,
     trapDone,
     hasTraps,
+    suggestedMoveDir,
     onTutorialBlockDragged,
     onTutorialRunPressed,
     onTutorialChatSent,
@@ -201,6 +220,8 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
   } = useTutorial({
     socket,
     role,
+    isTutorialStage,
+    playableSize,
     goalCoord,
     goalArea,
     playerPos: { x: playerX, y: playerY },
@@ -211,8 +232,8 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
   const dragNum = hasTraps ? 3 : 2;
   const runNum = hasTraps ? 4 : 3;
 
-  useGameTimer({ socket, role, setRole, tutorialStepRef, isWinRef, isLoseRef, workspaceRef, availableQuotaRef, setIsLose, setLoseReason, setShowSwapAlert, setBlocksLeft, setExecutionError, setDungeonTimeLeft, setSwapTimeLeft });
-  useGameSync({ socket, role, setRole, workspaceRef, availableQuotaRef, setPlayerX, setPlayerY, setDirection, setBlocksLeft, setAvailableQuota, setIsWin, setIsLose, setLoseReason, setDungeonTimeLeft, setSwapTimeLeft, setShowSwapAlert, setExecutionError, setPanelKey });
+  useGameTimer({ socket, role, setRole, tutorialStepRef, isWinRef, isLoseRef, workspaceRef, availableQuotaRef, dungeonTime: stageDungeonTime, swapTime: stageSwapTime, maxBlocks: stageMaxBlocks, setIsLose, setLoseReason, setShowSwapAlert, setBlocksLeft, setExecutionError, setDungeonTimeLeft, setSwapTimeLeft });
+  useGameSync({ socket, role, setRole, workspaceRef, availableQuotaRef, swapTime: stageSwapTime, setPlayerX, setPlayerY, setDirection, setBlocksLeft, setAvailableQuota, setIsWin, setIsLose, setLoseReason, setDungeonTimeLeft, setSwapTimeLeft, setShowSwapAlert, setExecutionError, setPanelKey });
   const { runProgram, resetGameToNewStart, emitGameState } = useGameMovement({
     socket,
     role,
@@ -222,6 +243,9 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
     availableQuotaRef,
     tutorialStepRef,
     mapData,
+    physicalSize,
+    dungeonTime: stageDungeonTime,
+    swapTime: stageSwapTime,
     playerX,
     playerY,
     direction,
@@ -234,7 +258,7 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
     isLose,
     loseReason,
     executionError,
-    maxBlocks: MAX_BLOCKS,
+    maxBlocks: stageMaxBlocks,
     setPlayerX,
     setPlayerY,
     setDirection,
@@ -260,11 +284,11 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
       setPlayerX(START.x);
       setPlayerY(START.y);
       setDirection("up");
-      setDungeonTimeLeft(DUNGEON_TIME);
-      setSwapTimeLeft(SWAP_TIME);
-      availableQuotaRef.current = MAX_BLOCKS;
-      setAvailableQuota(MAX_BLOCKS);
-      setBlocksLeft(MAX_BLOCKS);
+      setDungeonTimeLeft(stageDungeonTime);
+      setSwapTimeLeft(stageSwapTime);
+      availableQuotaRef.current = stageMaxBlocks;
+      setAvailableQuota(stageMaxBlocks);
+      setBlocksLeft(stageMaxBlocks);
       setExecutionError(null);
       if (workspaceRef.current) {
         workspaceRef.current.clear();
@@ -274,16 +298,16 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
           playerX: START.x,
           playerY: START.y,
           direction: "up",
-          blocksLeft: MAX_BLOCKS,
-          availableQuota: MAX_BLOCKS,
-          dungeonTimeLeft: DUNGEON_TIME,
-          swapTimeLeft: SWAP_TIME,
+          blocksLeft: stageMaxBlocks,
+          availableQuota: stageMaxBlocks,
+          dungeonTimeLeft: stageDungeonTime,
+          swapTimeLeft: stageSwapTime,
           executionError: null,
         });
         socket.emit("sync_blockly", "<xml></xml>");
       }
     }
-  }, [tutorialStep, START.x, START.y, role, socket, setDungeonTimeLeft, setSwapTimeLeft]);
+  }, [tutorialStep, START.x, START.y, role, socket, stageDungeonTime, stageSwapTime, stageMaxBlocks, setDungeonTimeLeft, setSwapTimeLeft]);
 
   const prevMapDataRef = useRef(mapData);
   useEffect(() => { if (prevMapDataRef.current !== mapData) { prevMapDataRef.current = mapData; resetGameToNewStart(); } }, [mapData, resetGameToNewStart]);
@@ -297,14 +321,17 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
       // then confirm the block survived (dropping on the toolbox/trash deletes it).
       if (event.type === Blockly.Events.BLOCK_DRAG && !(event as Blockly.Events.BlockDrag).isStart) {
         setTimeout(() => {
-          if (ws.getAllBlocks(false).length > 0) onTutorialBlockDragged();
+          const orderedBlocks = ws.getAllBlocks(true);
+          if (orderedBlocks.length > 0) {
+            onTutorialBlockDragged(orderedBlocks.map((b) => b.type));
+          }
         }, 0);
       }
       if (roleRef.current === "driver") {
         if (event.type === Blockly.Events.BLOCK_CREATE || event.type === Blockly.Events.BLOCK_DELETE || event.type === Blockly.Events.BLOCK_MOVE || event.type === Blockly.Events.BLOCK_CHANGE) {
           const isPractice = tutorialStepRef.current !== 99;
           const used = ws.getAllBlocks(false).length;
-          const newBlocksLeft = isPractice ? MAX_BLOCKS : Math.max(0, availableQuotaRef.current - used);
+          const newBlocksLeft = isPractice ? stageMaxBlocks : Math.max(0, availableQuotaRef.current - used);
           setBlocksLeft(newBlocksLeft);
           if (socket) {
             const xml = Blockly.Xml.workspaceToDom(ws);
@@ -315,11 +342,11 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
         }
       }
     });
-  }, [socket, onTutorialBlockDragged, tutorialStepRef]);
+  }, [socket, onTutorialBlockDragged, tutorialStepRef, stageMaxBlocks]);
 
   const boundaryWalls = useMemo(
-    () => WALLS.filter((wall) => wall.x === 0 || wall.x === 14 || wall.y === 0 || wall.y === 14),
-    [WALLS]
+    () => WALLS.filter((wall) => wall.x === 0 || wall.x === physicalSize - 1 || wall.y === 0 || wall.y === physicalSize - 1),
+    [WALLS, physicalSize]
   );
 
   const handleScreenClick = () => {
@@ -371,21 +398,65 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
                 {role === "driver" ? (
                   <>
                     <p className="text-base sm:text-lg">You are the <Badge color="bg-blue-100 text-blue-800 border-blue-800">DRIVER</Badge></p>
-                    <p className="mt-2 text-xs sm:text-sm">You control <strong className="text-orange-700">Code Movement Blocks</strong>, see traps and the goal flag. But... <strong className="text-red-600">you cannot see stone walls!</strong></p>
-                    <p className="mt-2 text-xs sm:text-sm text-[#78350f] bg-[#f5e6c8] p-2 rounded-lg border-2 border-[#b8944f]/40">
-                      Your teammate (Navigator) sees all walls and must guide you via Chat.
-                    </p>
+                    <p className="mt-1.5 text-xs sm:text-sm">You control <strong className="text-orange-700">Code Movement Blocks</strong> and see the Goal Flag{hasTraps ? " and traps" : ""}. But... <strong className="text-red-600">you cannot see internal stone walls!</strong></p>
                   </>
                 ) : (
                   <>
                     <p className="text-base sm:text-lg">You are the <Badge color="bg-sky-100 text-sky-800 border-sky-600">NAVIGATOR</Badge></p>
-                    <p className="mt-2 text-xs sm:text-sm">You see <strong className="text-sky-700">All Stone Walls</strong>, but... <strong className="text-red-600">you cannot see traps or the goal flag!</strong></p>
-                    <p className="mt-2 text-xs sm:text-sm text-[#78350f] bg-[#f5e6c8] p-2 rounded-lg border-2 border-[#b8944f]/40">
-                      Your mission is to read the maze layout and guide the Driver via Chat.
-                    </p>
+                    <p className="mt-1.5 text-xs sm:text-sm">You see <strong className="text-sky-700">All Stone Walls</strong> inside Fog of War, but... <strong className="text-red-600">you cannot see the Goal Flag{hasTraps ? " or traps" : ""}!</strong></p>
                   </>
                 )}
-                <p className="mt-2.5 text-[#ea580c] font-bold text-sm sm:text-base font-game-sub">Cooperate closely to escape the dungeon!</p>
+
+                {/* Side-by-Side Driver vs Navigator Mini Map Vision Comparison */}
+                <div className="mt-2.5 grid grid-cols-2 gap-2.5 text-left">
+                  <div className={`rounded-xl border-2 p-2 ${role === "driver" ? "bg-amber-50 border-amber-600 ring-2 ring-amber-400/60" : "bg-[#f5e6c8]/85 border-[#9A7A3D]/60"}`}>
+                    <div className="text-[11px] font-game-sub font-bold text-[#9a3412] uppercase text-center mb-1">
+                      Driver Vision
+                    </div>
+                    <div className="mx-auto w-20 h-20 rounded-lg border-[3px] border-[#572e18] bg-[#fef3c7] grid grid-cols-3 grid-rows-3 p-1 gap-0.5">
+                      <div className="bg-amber-100/80 rounded-sm" />
+                      <div className="bg-amber-100/80 rounded-sm" />
+                      <div className="bg-amber-200/90 rounded-sm flex items-center justify-center text-xs" title="Goal Flag">🚩</div>
+                      <div className="bg-amber-100/80 rounded-sm" />
+                      <div className="bg-amber-100/80 rounded-sm" />
+                      <div className="bg-amber-100/80 rounded-sm" />
+                      <div className="bg-amber-100/80 rounded-sm" />
+                      <div className="bg-emerald-200/80 rounded-sm flex items-center justify-center text-[10px] font-bold text-[#382503]">P</div>
+                      <div className="bg-amber-100/80 rounded-sm" />
+                    </div>
+                    <p className="text-[10px] text-[#5c2e0b] text-center font-semibold mt-1 leading-tight">
+                      Sees Flag 🚩 • No inner walls
+                    </p>
+                  </div>
+
+                  <div className={`rounded-xl border-2 p-2 ${role === "navigator" ? "bg-sky-50 border-sky-600 ring-2 ring-sky-400/60" : "bg-[#f5e6c8]/85 border-[#9A7A3D]/60"}`}>
+                    <div className="text-[11px] font-game-sub font-bold text-[#0369a1] uppercase text-center mb-1">
+                      Navigator Vision
+                    </div>
+                    <div className="relative mx-auto w-20 h-20 rounded-lg border-[3px] border-[#572e18] bg-[#fef3c7] grid grid-cols-3 grid-rows-3 p-1 gap-0.5 overflow-hidden">
+                      <div className="bg-[#78350f] rounded-sm" />
+                      <div className="bg-amber-100/80 rounded-sm" />
+                      <div className="bg-[#78350f] rounded-sm" />
+                      <div className="bg-amber-100/80 rounded-sm" />
+                      <div className="bg-[#78350f] rounded-sm" />
+                      <div className="bg-amber-100/80 rounded-sm" />
+                      <div className="bg-amber-100/80 rounded-sm" />
+                      <div className="bg-emerald-200/80 rounded-sm flex items-center justify-center text-[10px] font-bold text-[#382503]">P</div>
+                      <div className="bg-[#78350f] rounded-sm" />
+                      <div
+                        className="absolute inset-0 pointer-events-none"
+                        style={{ background: "radial-gradient(circle at 50% 65%, transparent 25%, rgba(185,190,195,0.72) 85%)" }}
+                      />
+                    </div>
+                    <p className="text-[10px] text-[#0c4a6e] text-center font-semibold mt-1 leading-tight">
+                      Sees Walls 🧱 + Fog • No Flag
+                    </p>
+                  </div>
+                </div>
+
+                <p className="mt-2 text-[#ea580c] font-bold text-xs sm:text-sm font-game-sub">
+                  Communicate via Chat to escape together!
+                </p>
               </TutorialCard>
             </div>
           )}
@@ -401,7 +472,9 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
                       <p className="text-red-700 font-bold font-game-sub">CRITICAL RULE:</p>
                       <p>Only the <strong className="text-red-700">DRIVER sees the Goal Flag</strong> (Navigator cannot see it!).</p>
                       <p>Check the grid coordinate (e.g. <span className="text-amber-800 font-bold">{goalCoord}</span>) and always tell your Navigator in Chat!</p>
-                      <p>You also see <strong className="text-red-700">traps</strong> (traps, spikes, rocks). Warn your Navigator about them!</p>
+                      {hasTraps && (
+                        <p>You also see <strong className="text-red-700">traps</strong> (holes, spikes, rocks). Warn your Navigator about them!</p>
+                      )}
                     </div>
                   </div>
                 ) : (
@@ -409,7 +482,7 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
                     <p className="text-sm sm:text-base">Notice the <Badge color="bg-amber-100 text-amber-900 border-amber-900">STONE WALLS</Badge> and Fog of War.</p>
                     <div className="bg-amber-50/90 border-2 border-amber-400 p-2.5 rounded-xl text-left text-xs sm:text-sm text-amber-950 font-semibold space-y-1">
                       <p className="text-amber-800 font-bold font-game-sub">CRITICAL RULE:</p>
-                      <p>You see every wall, but the <strong className="text-red-700">Driver sees zero walls!</strong></p>
+                      <p>You see every wall, but the <strong className="text-red-700">Driver sees zero internal walls!</strong></p>
                       <p>If you do not guide them, they will collide with walls and waste code blocks.</p>
                     </div>
                   </div>
@@ -476,7 +549,7 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
                 disabled={!trapDone}
               >
                 <p className="text-sm sm:text-base">
-                  Find a <Badge color="bg-red-100 text-red-800 border-red-800">TRAP</Badge> on the map (a trap, spike or rock). Only <strong className="text-red-700">you</strong> can see them. The Navigator cannot!
+                  Find a <Badge color="bg-red-100 text-red-800 border-red-800">TRAP</Badge> on the map (a hole, spike or rock). Only <strong className="text-red-700">you</strong> can see them. The Navigator cannot!
                 </p>
                 <p className="mt-1.5 text-xs text-[#8b6840]">
                   Traps can hurt you or block your way. Send the coordinate of one (column letter + row number) in Chat so your Navigator can route around it.
@@ -491,15 +564,15 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
                 title={`MISSION ${dragNum}/${driverTotal} (DRIVER)`}
                 titleColor="#d97706"
                 titleBorder="#b45309"
-                buttonText={dragDone ? "✓ DRAGGED!" : "DRAG A MOVE BLOCK..."}
+                buttonText={dragDone ? "✓ DRAGGED!" : `DRAG MOVE ${suggestedMoveDir.toUpperCase()}...`}
                 onNext={() => setTutorialStep(12)}
                 disabled={!dragDone}
               >
                 <p className="text-sm sm:text-base">
-                  Drag a <Badge color="bg-amber-100 text-amber-900 border-amber-900">Move</Badge> block from the <strong>Toolbox</strong> flyout into the <strong>Workspace</strong> on the right!
+                  Check your <strong className="text-amber-800">Navigator&apos;s message in Chat</strong>! Drag a <Badge color="bg-amber-100 text-amber-900 border-amber-900">Move {suggestedMoveDir}</Badge> block from the <strong>Toolbox</strong> into the <strong>Workspace</strong> on the right!
                 </p>
                 <p className="mt-1.5 text-xs text-[#8b6840]">
-                  Practice dragging now! (Blocks are not consumed during practice).
+                  Follow your partner&apos;s direction in Chat! (Blocks are not consumed during practice).
                 </p>
               </TutorialCard>
             </div>
@@ -589,19 +662,23 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
             role={role === "driver" ? "DRIVER" : "NAVIGATOR"}
             dungeonTime={formatTime(dungeonTimeLeft)}
             dungeonTimeLeft={dungeonTimeLeft}
+            dungeonTimeTotal={stageDungeonTime}
             swapTime={formatTime(swapTimeLeft)}
-            swapProgress={(swapTimeLeft / SWAP_TIME) * 100}
+            swapProgress={(swapTimeLeft / Math.max(1, stageSwapTime)) * 100}
             swapTimeLeft={swapTimeLeft}
+            stageId={stageId}
           />
         </div>
 
-        {/* 3-Column Work Area */}
-        <div className="flex flex-col md:flex-row flex-1 gap-2 md:gap-2.5 lg:gap-3 w-full items-stretch min-h-0">
+        {/* 3-Column Work Area (Shares exact 2.2fr / 5fr / 2.8fr grid tracks with GameHeader so Stage box aligns flush with Toolbox) */}
+        <div className="flex flex-col md:grid md:grid-cols-[2.2fr_5fr_2.8fr] xl:grid-cols-[2.1fr_5.2fr_2.7fr] md:grid-rows-[minmax(0,1fr)] flex-1 gap-2 md:gap-2.5 lg:gap-3 w-full items-stretch min-h-0">
           {/* COLUMN 1 (LEFT): CHAT PANEL (~22% width) */}
-          <div className={`w-full max-md:min-h-[220px] md:h-full md:min-h-0 md:max-h-full md:flex-[2.2] xl:flex-[2.1] min-w-0 flex flex-col transition-all duration-300 ${
+          <div className={`w-full max-md:min-h-[220px] md:h-full md:min-h-0 md:max-h-full min-w-0 flex flex-col transition-all duration-300 ${
             (tutorialStep === 10 || tutorialStep === 13 || tutorialStep === 20)
               ? 'relative z-[105] ring-4 ring-purple-400/90 shadow-[0_0_30px_rgba(168,85,247,0.5)] rounded-2xl'
-              : ''
+              : tutorialStep === 11
+                ? 'relative z-[105] ring-3 ring-amber-400/80 shadow-[0_0_24px_rgba(251,191,36,0.35)] rounded-2xl'
+                : ''
           }`}>
             <ChatBox
               onTutorialChatSent={onTutorialChatSent}
@@ -613,7 +690,7 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
           </div>
 
           {/* COLUMN 2 (CENTER): MAP VIEW (~51% width) */}
-          <div className={`w-full max-md:h-[min(100vw,460px)] md:h-full md:min-h-0 md:max-h-full md:flex-[5.0] xl:flex-[5.2] min-w-0 flex flex-col transition-all duration-300 ${
+          <div className={`w-full max-md:h-[min(100vw,460px)] md:h-full md:min-h-0 md:max-h-full min-w-0 flex flex-col transition-all duration-300 ${
             (tutorialStep === 2 || tutorialStep === 10 || tutorialStep === 13)
               ? 'relative z-[105] ring-4 ring-amber-400/90 shadow-[0_0_35px_rgba(251,191,36,0.5)] rounded-[20px]'
               : ''
@@ -628,11 +705,14 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
               spikes={mapData.spikes}
               goal={GOAL}
               role={role || "driver"}
+              playableSize={playableSize}
+              physicalSize={physicalSize}
+              fogRadius={stageFogRadius}
             />
           </div>
 
           {/* COLUMN 3 (RIGHT): TOOLBOX & WORKSPACE (~27% width) */}
-          <div className={`w-full max-md:h-[360px] md:h-full md:min-h-0 md:max-h-full md:flex-[2.8] xl:flex-[2.7] min-w-0 flex flex-col transition-all duration-300 ${
+          <div className={`w-full max-md:h-[360px] md:h-full md:min-h-0 md:max-h-full min-w-0 flex flex-col transition-all duration-300 ${
             (tutorialStep === 11 || tutorialStep === 12 || tutorialStep === 22)
               ? 'relative z-[105] ring-3 ring-yellow-400/90 shadow-[0_0_30px_rgba(250,204,21,0.5)] rounded-2xl'
               : ''
@@ -640,7 +720,7 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
             <BlockCodePanel
               key={panelKey}
               blocksLeft={blocksLeft}
-              maxBlocks={MAX_BLOCKS}
+              maxBlocks={stageMaxBlocks}
               onReady={handleWorkspaceReady}
               onRun={role === "driver" ? (() => { runProgram(); onTutorialRunPressed(); }) : undefined}
               readOnly={role !== "driver"}
@@ -650,12 +730,48 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
         </div>
       </div>
 
+      {/* ─── STAGE 2-1 JUST-IN-TIME TRAP INTRO ─── */}
+      {showTrapIntro && tutorialStep === 99 && !isWin && !isLose && (
+        <div className="fixed inset-0 z-[115] bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <TutorialCard
+            title="NEW MECHANIC: TOMB TRAPS"
+            titleColor="#dc2626"
+            titleBorder="#7f1d1d"
+            buttonText="GOT IT"
+            onNext={dismissTrapIntro}
+          >
+            <p className="text-sm sm:text-base">
+              Shortcut routes now contain traps! Only the <strong className="text-amber-800">Driver</strong> can see them — the Navigator cannot.
+            </p>
+            <div className="mt-2.5 grid grid-cols-3 gap-2 text-xs font-game-sub">
+              <div className="bg-[#f5e6c8] border border-[#b8944f] rounded-lg p-2">
+                <div className="font-bold text-[#4a2408]">🪨 ROCK</div>
+                <div className="text-[#7c532b]">Stops path</div>
+              </div>
+              <div className="bg-[#f5e6c8] border border-[#b8944f] rounded-lg p-2">
+                <div className="font-bold text-[#991b1b]">🔺 SPIKE</div>
+                <div className="text-[#7c532b]">Bounce back 1</div>
+              </div>
+              <div className="bg-[#f5e6c8] border border-[#b8944f] rounded-lg p-2">
+                <div className="font-bold text-[#7c2d12]">🕳️ HOLE</div>
+                <div className="text-[#7c532b]">Back to Start</div>
+              </div>
+            </div>
+          </TutorialCard>
+        </div>
+      )}
+
       {/* ─── VICTORY OVERLAY ─── */}
       {isWin && (() => {
-        const blocksUsed = MAX_BLOCKS - blocksLeft;
-        const timeUsed = DUNGEON_TIME - dungeonTimeLeft;
-        const star2 = blocksUsed < 40;
-        const star3 = timeUsed < 240;
+        const blocksUsed = stageMaxBlocks - blocksLeft;
+        const timeUsed = stageDungeonTime - dungeonTimeLeft;
+        const blockThreshold = Math.round(stageMaxBlocks * 0.8);
+        const timeThreshold = Math.round(stageDungeonTime * 0.8);
+        const star2 = blocksUsed < blockThreshold;
+        const star3 = timeUsed < timeThreshold;
+        const nextStageId = getNextStageId(stageId);
+        const nextStage = nextStageId ? getStageById(nextStageId) : undefined;
+        const canPlayNext = Boolean(nextStage && nextStage.implementedInBuild);
         return (
           <div className="fixed inset-0 bg-black/85 flex items-center justify-center z-[120] backdrop-blur-sm animate-in fade-in duration-300 font-game-body">
             <div className="relative inline-block max-w-[90vw]">
@@ -672,23 +788,26 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
                     </div>
                     <div className="flex flex-col items-center mb-6">
                       <span className={`text-6xl md:text-7xl drop-shadow-[0_6px_6px_rgba(0,0,0,0.8)] ${star2 ? '' : 'opacity-30 grayscale'}`}>⭐</span>
-                      <span className={`text-xs md:text-sm font-bold mt-2 font-game-sub uppercase tracking-wider ${star2 ? 'text-[#fde68a]' : 'text-gray-400'}`} style={{ textShadow: "1px 1px 0 #000" }}>Under 40 Blocks</span>
+                      <span className={`text-xs md:text-sm font-bold mt-2 font-game-sub uppercase tracking-wider ${star2 ? 'text-[#fde68a]' : 'text-gray-400'}`} style={{ textShadow: "1px 1px 0 #000" }}>Under {blockThreshold} Blocks</span>
                     </div>
                     <div className="flex flex-col items-center">
                       <span className={`text-5xl md:text-6xl drop-shadow-[0_6px_6px_rgba(0,0,0,0.8)] ${star3 ? '' : 'opacity-30 grayscale'}`}>⭐</span>
-                      <span className={`text-xs md:text-sm font-bold mt-2 font-game-sub uppercase tracking-wider ${star3 ? 'text-[#fde68a]' : 'text-gray-400'}`} style={{ textShadow: "1px 1px 0 #000" }}>Under 4 Minutes</span>
+                      <span className={`text-xs md:text-sm font-bold mt-2 font-game-sub uppercase tracking-wider ${star3 ? 'text-[#fde68a]' : 'text-gray-400'}`} style={{ textShadow: "1px 1px 0 #000" }}>Under {formatTime(timeThreshold)}</span>
                     </div>
                   </div>
                 </div>
-                <div className="absolute bottom-[20%] flex gap-3 md:gap-5 w-full justify-center px-8 font-game-sub">
-                  <button className="bg-[#78716c] border-[3px] border-[#44403c] text-white font-bold py-2 md:py-2.5 px-5 md:px-8 text-sm md:text-base rounded-full hover:bg-[#57534e] active:scale-95 transition-all shadow-[0_4px_0_#44403c] uppercase tracking-wider" onClick={leaveStage}>Leave</button>
+                <div className="absolute bottom-[20%] flex flex-wrap gap-3 md:gap-5 w-full justify-center px-6 font-game-sub">
                   {isHost ? (
                     <>
-                      <button className="bg-transparent border-[3px] border-[#B28B29] text-white font-bold py-2 md:py-2.5 px-5 md:px-7 text-sm md:text-base rounded-full hover:bg-white/20 active:scale-95 transition-all shadow-md uppercase tracking-wider" onClick={resetGameToNewStart}>Play Again</button>
-                      <button className="bg-[#ea580c] border-[3px] border-[#c2410c] text-white font-bold py-2 md:py-2.5 px-6 md:px-9 text-sm md:text-base rounded-full hover:bg-[#c2410c] active:scale-95 transition-all shadow-[0_4px_0_#9a3412] uppercase tracking-wider" onClick={startGame}>Next Stage ➔</button>
+                      <button className="bg-[#78716c] border-[3px] border-[#44403c] text-white font-bold py-2 md:py-2.5 px-5 md:px-7 text-sm md:text-base rounded-full hover:bg-[#57534e] active:scale-95 transition-all shadow-[0_4px_0_#44403c] uppercase tracking-wider cursor-pointer" onClick={returnToStageSelect}>Stage Select</button>
+                      <button className="bg-transparent border-[3px] border-[#B28B29] text-white font-bold py-2 md:py-2.5 px-5 md:px-7 text-sm md:text-base rounded-full hover:bg-white/20 active:scale-95 transition-all shadow-md uppercase tracking-wider cursor-pointer" onClick={resetGameToNewStart}>Play Again</button>
+                      <button className="bg-[#ea580c] border-[3px] border-[#c2410c] text-white font-bold py-2 md:py-2.5 px-6 md:px-9 text-sm md:text-base rounded-full hover:bg-[#c2410c] active:scale-95 transition-all shadow-[0_4px_0_#9a3412] uppercase tracking-wider cursor-pointer" onClick={() => (canPlayNext ? startGame(nextStage!.id) : returnToStageSelect())}>{canPlayNext ? "Next Stage ➔" : "Stage Select ➔"}</button>
                     </>
                   ) : (
-                    <div className="bg-[#ea580c]/50 border-[3px] border-[#c2410c] text-white font-bold py-2 md:py-2.5 px-5 md:px-8 text-sm md:text-base rounded-full shadow-md flex items-center font-game-sub uppercase tracking-wider">Awaiting Host...</div>
+                    <>
+                      <div className="bg-[#ea580c]/50 border-[3px] border-[#c2410c] text-white font-bold py-2 md:py-2.5 px-5 md:px-8 text-sm md:text-base rounded-full shadow-md flex items-center font-game-sub uppercase tracking-wider">Awaiting Host...</div>
+                      <button className="bg-[#78716c] border-[3px] border-[#44403c] text-white font-bold py-2 md:py-2.5 px-5 md:px-7 text-sm md:text-base rounded-full hover:bg-[#57534e] active:scale-95 transition-all shadow-[0_4px_0_#44403c] uppercase tracking-wider cursor-pointer" onClick={leaveRoom}>Leave Room</button>
+                    </>
                   )}
                 </div>
               </div>
@@ -714,12 +833,17 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
                   {loseReason === "time" ? "Dungeon exploration time ran out." : "You have exhausted all allowable command blocks."}
                 </p>
               </div>
-              <div className="absolute bottom-[20%] flex gap-3 md:gap-6 w-full justify-center px-8 font-game-sub">
-                <button className="bg-[#78716c] border-[3px] border-[#44403c] text-white font-bold py-2 md:py-2.5 px-5 md:px-8 text-sm md:text-base rounded-full hover:bg-[#57534e] active:scale-95 transition-all shadow-[0_4px_0_#44403c] uppercase tracking-wider" onClick={leaveStage}>Leave</button>
+              <div className="absolute bottom-[20%] flex flex-wrap gap-3 md:gap-6 w-full justify-center px-6 font-game-sub">
                 {isHost ? (
-                  <button className="bg-[#ea580c] border-[3px] border-[#c2410c] text-white font-bold py-2 md:py-2.5 px-6 md:px-10 text-sm md:text-base rounded-full hover:bg-[#c2410c] active:scale-95 transition-all shadow-[0_4px_0_#9a3412] uppercase tracking-wider" onClick={resetGameToNewStart}>Retry</button>
+                  <>
+                    <button className="bg-[#78716c] border-[3px] border-[#44403c] text-white font-bold py-2 md:py-2.5 px-5 md:px-7 text-sm md:text-base rounded-full hover:bg-[#57534e] active:scale-95 transition-all shadow-[0_4px_0_#44403c] uppercase tracking-wider cursor-pointer" onClick={returnToStageSelect}>Stage Select</button>
+                    <button className="bg-[#ea580c] border-[3px] border-[#c2410c] text-white font-bold py-2 md:py-2.5 px-6 md:px-10 text-sm md:text-base rounded-full hover:bg-[#c2410c] active:scale-95 transition-all shadow-[0_4px_0_#9a3412] uppercase tracking-wider cursor-pointer" onClick={resetGameToNewStart}>Retry</button>
+                  </>
                 ) : (
-                  <div className="bg-[#dc2626]/50 border-[3px] border-[#991b1b] text-white font-bold py-2 md:py-2.5 px-5 md:px-8 text-sm md:text-base rounded-full shadow-md flex items-center font-game-sub uppercase tracking-wider">Awaiting Host...</div>
+                  <>
+                    <div className="bg-[#dc2626]/50 border-[3px] border-[#991b1b] text-white font-bold py-2 md:py-2.5 px-5 md:px-8 text-sm md:text-base rounded-full shadow-md flex items-center font-game-sub uppercase tracking-wider">Awaiting Host...</div>
+                    <button className="bg-[#78716c] border-[3px] border-[#44403c] text-white font-bold py-2 md:py-2.5 px-5 md:px-7 text-sm md:text-base rounded-full hover:bg-[#57534e] active:scale-95 transition-all shadow-[0_4px_0_#44403c] uppercase tracking-wider cursor-pointer" onClick={leaveRoom}>Leave Room</button>
+                  </>
                 )}
               </div>
             </div>

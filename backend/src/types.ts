@@ -10,6 +10,7 @@ export interface UserInfo {
   roomCode: string;
   role: string;
   username: string;
+  authenticatedUserId?: string;
 }
 
 /** ประวัติการกดรันบล็อกคำสั่งในแต่ละรอบ */

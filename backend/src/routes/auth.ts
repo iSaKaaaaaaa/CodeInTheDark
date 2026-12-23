@@ -60,6 +60,13 @@ router.post('/google', async (req, res) => {
       return res.status(400).json({ error: 'Email or Google ID not found in token' });
     }
 
+    // ตรวจสอบสิทธิ์ Admin จาก ADMIN_EMAILS
+    const adminEmails = (process.env.ADMIN_EMAILS || '')
+      .split(',')
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean);
+    const isAdminEmail = adminEmails.includes(email.trim().toLowerCase());
+
     // ค้นหาผู้ใช้จาก googleId หรือ email
     let user = await User.findOne({
       $or: [{ googleId }, { email }]
@@ -72,6 +79,7 @@ router.post('/google', async (req, res) => {
         email,
         displayName: name || 'User',
         avatarUrl: picture,
+        isAdmin: isAdminEmail,
       });
     } else {
       // อัปเดตข้อมูลผู้ใช้ที่มีอยู่แล้วหากมีการเปลี่ยนแปลง
@@ -86,6 +94,10 @@ router.post('/google', async (req, res) => {
       }
       if (name && user.displayName !== name) {
         user.displayName = name;
+        updated = true;
+      }
+      if (isAdminEmail && !user.isAdmin) {
+        user.isAdmin = true;
         updated = true;
       }
       if (updated) {
@@ -108,6 +120,8 @@ router.post('/google', async (req, res) => {
       coins: user.coins,
       totalGames: user.totalGames,
       totalWins: user.totalWins,
+      clearedStages: user.clearedStages || [],
+      isAdmin: !!user.isAdmin,
     });
   } catch (error: any) {
     console.error('Google Auth Error:', error);

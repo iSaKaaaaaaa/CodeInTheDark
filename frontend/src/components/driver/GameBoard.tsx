@@ -18,15 +18,16 @@ interface Props {
   spikes?: { x: number; y: number }[];
   goal?: { x: number; y: number };
   role?: "driver" | "navigator" | null;
+  playableSize?: number;
+  physicalSize?: number;
+  fogRadius?: number;
 }
 
-const COL_LABELS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M"];
-const ROW_LABELS = Array.from({ length: 13 }, (_, i) => String(i + 1));
-const GRID_INDICES = Array.from({ length: 15 * 15 }, (_, i) => i);
+const ALL_COL_LABELS = "ABCDEFGHIJKLM";
 
 export default function GameBoard({
   playerX = 6,
-  playerY = 11, // F11 is index (6, 11) in 15x15 grid
+  playerY = 11,
   direction = "up",
   walls = [],
   traps = [],
@@ -34,37 +35,58 @@ export default function GameBoard({
   spikes = [],
   goal = { x: 7, y: 1 },
   role = "driver",
+  playableSize = 13,
+  physicalSize = playableSize + 2,
+  fogRadius = 5,
 }: Props) {
   const [hoveredCoord, setHoveredCoord] = useState<{ x: number; y: number } | null>(null);
 
-  // ใช้ Set เพื่อเช็คตำแหน่งสิ่งกีดขวางในตาราง 15x15 ด้วยความเร็ว O(1) แทนการวน .some() ทุกช่องเวลาขยับเมาส์
+  const colLabels = useMemo(
+    () => ALL_COL_LABELS.slice(0, playableSize).split(""),
+    [playableSize]
+  );
+  const rowLabels = useMemo(
+    () => Array.from({ length: playableSize }, (_, i) => String(i + 1)),
+    [playableSize]
+  );
+  const gridIndices = useMemo(
+    () => Array.from({ length: physicalSize * physicalSize }, (_, i) => i),
+    [physicalSize]
+  );
+
+  // ใช้ Set เพื่อเช็คตำแหน่งสิ่งกีดขวางในตารางด้วยความเร็ว O(1)
   const wallSet = useMemo(() => new Set(walls.map((w) => `${w.x},${w.y}`)), [walls]);
   const trapSet = useMemo(() => new Set(traps.map((t) => `${t.x},${t.y}`)), [traps]);
   const rockSet = useMemo(() => new Set(rocks.map((r) => `${r.x},${r.y}`)), [rocks]);
   const spikeSet = useMemo(() => new Set(spikes.map((s) => `${s.x},${s.y}`)), [spikes]);
 
-  // คำนวณเปอร์เซ็นต์ตำแหน่งของตัวละครสำหรับ Fog of War ในพื้นที่ 13x13 (ด้านใน)
+  // คำนวณเปอร์เซ็นต์ตำแหน่งของตัวละครสำหรับ Fog of War ในพื้นที่เล่นภายใน
   const playerInnerX = playerX - 1;
   const playerInnerY = playerY - 1;
-  const playerXPercent = (playerInnerX + 0.5) * (100 / 13);
-  const playerYPercent = (playerInnerY + 0.5) * (100 / 13);
+  const playerXPercent = (playerInnerX + 0.5) * (100 / playableSize);
+  const playerYPercent = (playerInnerY + 0.5) * (100 / playableSize);
 
   const goalInnerX = goal.x - 1;
   const goalInnerY = goal.y - 1;
 
   const playerCoordStr =
-    playerInnerX >= 0 && playerInnerX < 13 && playerInnerY >= 0 && playerInnerY < 13
-      ? `${COL_LABELS[playerInnerX]}${ROW_LABELS[playerInnerY]}`
+    playerInnerX >= 0 && playerInnerX < playableSize && playerInnerY >= 0 && playerInnerY < playableSize
+      ? `${colLabels[playerInnerX]}${rowLabels[playerInnerY]}`
       : "--";
 
   const goalCoordStr =
-    goalInnerX >= 0 && goalInnerX < 13 && goalInnerY >= 0 && goalInnerY < 13
-      ? `${COL_LABELS[goalInnerX]}${ROW_LABELS[goalInnerY]}`
-      : `${COL_LABELS[goal.x] || "?"}${goal.y}`;
+    goalInnerX >= 0 && goalInnerX < playableSize && goalInnerY >= 0 && goalInnerY < playableSize
+      ? `${colLabels[goalInnerX]}${rowLabels[goalInnerY]}`
+      : `${colLabels[goal.x] || "?"}${goal.y}`;
+
+  const innerPct = `${(playableSize / physicalSize) * 100}%`;
+  const borderPct = `${100 / physicalSize}%`;
+  const clearPct = ((Math.max(1.8, fogRadius * 0.42) / playableSize) * 100).toFixed(1);
+  const edgePct = ((fogRadius / playableSize) * 100).toFixed(1);
 
   const fogMask =
     role === "navigator"
-      ? `radial-gradient(circle at ${playerXPercent}% ${playerYPercent}%, transparent 0%, transparent 16%, black 38%)`
+      ? `radial-gradient(circle at ${playerXPercent}% ${playerYPercent}%, transparent 0%, transparent ${clearPct}%, black ${edgePct}%)`
       : undefined;
 
   return (
@@ -82,8 +104,8 @@ export default function GameBoard({
               height: "min(100cqw, 100cqh)",
               aspectRatio: "1 / 1",
               "--coord-gutter": "clamp(30px, 8.3cqmin, 57px)",
-              paddingTop: "var(--coord-gutter)", // เผื่อที่ให้ Header พิกัด A-M ตามสัดส่วนกระดานจริง
-              paddingLeft: "var(--coord-gutter)", // เผื่อที่ให้ Sidebar พิกัด 1-13 ตามสัดส่วนกระดานจริง
+              paddingTop: "var(--coord-gutter)",
+              paddingLeft: "var(--coord-gutter)",
             } as CSSProperties
           }
         >
@@ -105,21 +127,21 @@ export default function GameBoard({
               title={hoveredCoord ? "Cursor Coordinate" : "Your Position"}
             >
               {hoveredCoord
-                ? `${COL_LABELS[hoveredCoord.x]}${ROW_LABELS[hoveredCoord.y]}`
+                ? `${colLabels[hoveredCoord.x]}${rowLabels[hoveredCoord.y]}`
                 : playerCoordStr}
             </div>
           </div>
 
-          {/* แถบตัวอักษรบอกพิกัดด้านบน (A-M) */}
+          {/* แถบตัวอักษรบอกพิกัดด้านบน */}
           <div
             className="absolute top-0 right-0 flex items-center justify-center font-pixel"
             style={{ left: "var(--coord-gutter)", height: "var(--coord-gutter)" }}
           >
             <div
-              className="w-[86.666%] bg-[#d2a356] border-2 md:border-[3px] border-[#572e18] text-[#2a1306] rounded-lg flex justify-around items-center shadow-lg z-10 px-0.5"
-              style={{ height: "clamp(23px, 6.7cqmin, 48px)" }}
+              className="bg-[#d2a356] border-2 md:border-[3px] border-[#572e18] text-[#2a1306] rounded-lg flex justify-around items-center shadow-lg z-10 px-0.5"
+              style={{ width: innerPct, height: "clamp(23px, 6.7cqmin, 48px)" }}
             >
-              {COL_LABELS.map((lbl, idx) => {
+              {colLabels.map((lbl, idx) => {
                 const isColActive = hoveredCoord?.x === idx;
                 const isPlayerCol = playerInnerX === idx;
                 return (
@@ -144,16 +166,16 @@ export default function GameBoard({
             </div>
           </div>
 
-          {/* แถบตัวเลขบอกพิกัดด้านซ้าย (1-13) */}
+          {/* แถบตัวเลขบอกพิกัดด้านซ้าย */}
           <div
             className="absolute left-0 bottom-0 flex items-center justify-end pr-0.5 sm:pr-1 font-pixel"
             style={{ top: "var(--coord-gutter)", width: "var(--coord-gutter)" }}
           >
             <div
-              className="h-[86.666%] bg-[#d2a356] border-2 md:border-[3px] border-[#572e18] text-[#2a1306] rounded-lg flex flex-col justify-around items-center shadow-lg z-10 py-0.5"
-              style={{ width: "clamp(23px, 6.7cqmin, 48px)" }}
+              className="bg-[#d2a356] border-2 md:border-[3px] border-[#572e18] text-[#2a1306] rounded-lg flex flex-col justify-around items-center shadow-lg z-10 py-0.5"
+              style={{ height: innerPct, width: "clamp(23px, 6.7cqmin, 48px)" }}
             >
-              {ROW_LABELS.map((lbl, idx) => {
+              {rowLabels.map((lbl, idx) => {
                 const isRowActive = hoveredCoord?.y === idx;
                 const isPlayerRow = playerInnerY === idx;
                 return (
@@ -183,20 +205,20 @@ export default function GameBoard({
             className="w-full h-full relative rounded-lg shadow-[0_0_15px_rgba(0,0,0,0.5)]"
             onMouseLeave={() => setHoveredCoord(null)}
           >
-            {/* ตารางแผนที่ขนาด 15x15 */}
+            {/* ตารางแผนที่ขนาด physicalSize x physicalSize */}
             <div
               className="w-full h-full border-4 border-[#572e18] bg-amber-100/90 grid overflow-hidden relative z-0"
               style={{
-                gridTemplateColumns: "repeat(15, minmax(0, 1fr))",
-                gridTemplateRows: "repeat(15, minmax(0, 1fr))",
+                gridTemplateColumns: `repeat(${physicalSize}, minmax(0, 1fr))`,
+                gridTemplateRows: `repeat(${physicalSize}, minmax(0, 1fr))`,
               }}
             >
-              {GRID_INDICES.map((index) => {
-                const x = index % 15;
-                const y = Math.floor(index / 15);
+              {gridIndices.map((index) => {
+                const x = index % physicalSize;
+                const y = Math.floor(index / physicalSize);
                 const key = `${x},${y}`;
 
-                const isInner = x >= 1 && x <= 13 && y >= 1 && y <= 13;
+                const isInner = x >= 1 && x <= playableSize && y >= 1 && y <= playableSize;
                 const innerX = x - 1;
                 const innerY = y - 1;
 
@@ -212,7 +234,6 @@ export default function GameBoard({
                 const isHovered = isInner && hoveredCoord?.x === innerX && hoveredCoord?.y === innerY;
                 const isCrosshair = isInner && hoveredCoord && (hoveredCoord.x === innerX || hoveredCoord.y === innerY);
 
-                // Checkerboard pattern for inner playable tiles
                 const checkerBg = isInner
                   ? (innerX + innerY) % 2 === 0
                     ? "bg-[#fffbeb]/70"
@@ -273,7 +294,7 @@ export default function GameBoard({
                         </svg>
                       </div>
                     ) : isTrap && role !== "navigator" ? (
-                      <img src="/sprites/hole.webp" alt="Trap" className="w-[100%] h-[100%] object-contain z-10 drop-shadow-md" title="Trap" />
+                      <img src="/sprites/hole.webp" alt="Hole" className="w-[100%] h-[100%] object-contain z-10 drop-shadow-md" title="Hole" />
                     ) : isRock && role !== "navigator" ? (
                       <img src="/sprites/rock.webp" alt="Rock" className="w-[100%] h-[100%] object-contain z-10 drop-shadow-md" title="Rock" />
                     ) : isSpike && role !== "navigator" ? (
@@ -295,10 +316,10 @@ export default function GameBoard({
               <div
                 className="absolute z-20 pointer-events-none"
                 style={{
-                  top: "6.666%",
-                  left: "6.666%",
-                  width: "86.666%",
-                  height: "86.666%",
+                  top: borderPct,
+                  left: borderPct,
+                  width: innerPct,
+                  height: innerPct,
                   backgroundColor: "rgb(225, 228, 232)",
                   backgroundImage: "radial-gradient(circle at center, rgb(240, 243, 248) 0%, rgb(185, 190, 195) 100%)",
                   maskImage: fogMask,
@@ -378,7 +399,7 @@ export default function GameBoard({
               textShadow: "1px 1px 0 #000",
             }}
           >
-            {hoveredCoord ? `${COL_LABELS[hoveredCoord.x]}${ROW_LABELS[hoveredCoord.y]}` : "--"}
+            {hoveredCoord ? `${colLabels[hoveredCoord.x]}${rowLabels[hoveredCoord.y]}` : "--"}
           </span>
         </div>
       </div>

@@ -9,6 +9,7 @@ interface UseGameSyncOptions {
   setRole: (role: "driver" | "navigator") => void;
   workspaceRef: React.MutableRefObject<Blockly.WorkspaceSvg | null>;
   availableQuotaRef: React.MutableRefObject<number>;
+  swapTime?: number;
   setPlayerX: (v: number) => void;
   setPlayerY: (v: number) => void;
   setDirection: (v: "up" | "right" | "down" | "left") => void;
@@ -37,6 +38,7 @@ export function useGameSync({
   setRole,
   workspaceRef,
   availableQuotaRef,
+  swapTime = SWAP_TIME,
   setPlayerX,
   setPlayerY,
   setDirection,
@@ -149,7 +151,7 @@ export function useGameSync({
 
     const onRoleSwap = (data: { newRole: "driver" | "navigator"; swapTimeLeft?: number }) => {
       setRole(data.newRole);
-      setSwapTimeLeft(data.swapTimeLeft ?? SWAP_TIME);
+      setSwapTimeLeft(data.swapTimeLeft ?? swapTime);
       setShowSwapAlert(true);
       setExecutionError(null);
       setBlocksLeft(availableQuotaRef.current);
@@ -168,6 +170,7 @@ export function useGameSync({
     socket,
     setRole,
     setSwapTimeLeft,
+    swapTime,
     setShowSwapAlert,
     workspaceRef,
     availableQuotaRef,
