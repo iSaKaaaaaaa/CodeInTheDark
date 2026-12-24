@@ -12,19 +12,19 @@ import { useSocketStore } from "./store/useSocketStore";
 const GameScreen = lazy(() => import("./screens/GameScreen"));
 
 export default function App() {
-  const { currentScreen, setScreen, socket, roomCode, reconnect, isMuted, volume, userId, initSocket } = useSocketStore();
+  const { currentScreen, setScreen, socket, roomCode, reconnect, isMuted, volume, userId, initSocket, isLeavingSocket } = useSocketStore();
   const audioRef = useRef<HTMLAudioElement>(null);
 
-  // เชื่อมต่อ Socket อัตโนมัติเมื่อล็อกอิน หรือรีเฟรชหน้าเว็บ
+  // เชื่อมต่อ Socket อัตโนมัติเมื่อล็อกอิน หรือรีเฟรชหน้าเว็บ (รอให้ explicit_leave_room ปิดซ็อกเก็ตเก่าเสร็จก่อนเสมอ)
   useEffect(() => {
-    if (userId && !socket) {
+    if (userId && !socket && !isLeavingSocket) {
       if (roomCode) {
         reconnect();
       } else {
         initSocket();
       }
     }
-  }, [userId, socket, roomCode, reconnect, initSocket]);
+  }, [userId, socket, roomCode, isLeavingSocket, reconnect, initSocket]);
 
   // ควบคุมเสียงเพลงพื้นหลัง (เริ่มเล่นเฉพาะในหน้าจอเกม และวนลูปตั้งแต่ช่วงวินาทีที่ 10)
   useEffect(() => {

@@ -17,6 +17,7 @@ export default function TopRightMenu({ inline = false }: TopRightMenuProps) {
     avatarUrl,
     coins,
     disconnect,
+    leaveRoom,
     currentScreen,
     returnToStageSelect,
     isMuted,
@@ -121,9 +122,9 @@ export default function TopRightMenu({ inline = false }: TopRightMenuProps) {
           <svg xmlns="http://www.w3.org/2000/svg" style={iconSizeStyle} className="drop-shadow" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
         </button>
 
-        {/* โมดอลยืนยันการออกจากด่าน */}
+        {/* โมดอลยืนยันการออกจากด่าน (แจ้งเตือนชัดเจนว่าทั้งสองคนจะกลับหน้าเลือกด่าน) */}
         {showConfirm && (
-          <div className="fixed inset-0 bg-black/75 z-[100] flex items-center justify-center backdrop-blur-sm p-4 font-game-body">
+          <div className="fixed inset-0 bg-black/75 z-[125] flex items-center justify-center backdrop-blur-sm p-4 font-game-body">
             <div className="bg-[#3d1f0f] border-[6px] border-[#1a0b05] rounded-2xl p-2 shadow-[0_15px_0_rgba(0,0,0,0.8),0_25px_50px_rgba(0,0,0,0.9)] max-w-md w-full mx-auto animate-in fade-in zoom-in duration-200">
               <div className="bg-[#fef3c7] border-[4px] border-[#5c2e16] rounded-xl p-6 sm:p-8 relative overflow-hidden flex flex-col items-center gap-5">
                 <div className="absolute inset-0 opacity-10 bg-[radial-gradient(circle_at_center,_#3d1f0f_1.5px,_transparent_1.5px)] bg-[size:12px_12px]" />
@@ -135,23 +136,35 @@ export default function TopRightMenu({ inline = false }: TopRightMenuProps) {
                     Leave Stage?
                   </h3>
                   <p className="text-center text-sm sm:text-base text-[#5c2e0b] font-game-body font-medium leading-relaxed">
-                    Are you sure you want to leave the current dungeon stage and return to Stage Select?
+                    Are you sure you want to leave this stage? <strong>Both you and your partner</strong> will return to Stage Select and current progress will be lost.
                   </p>
                 </div>
-                <div className="relative z-10 flex items-center justify-center gap-4 w-full pt-2 font-game-sub">
+                <div className="relative z-10 grid grid-cols-2 gap-3 sm:gap-4 w-full pt-2 items-stretch font-game-sub">
                   <button
+                    type="button"
                     onClick={() => setShowConfirm(false)}
-                    className="flex-1 py-2.5 bg-[#e2e8f0] hover:bg-[#cbd5e1] text-[#334155] font-bold rounded-xl border-b-[4px] border-[#94a3b8] active:translate-y-[2px] active:border-b-0 transition-all text-sm uppercase tracking-wider"
+                    className="w-full min-h-[46px] px-3 py-2.5 bg-[#78716c] hover:bg-[#57534e] text-white font-bold rounded-xl border-b-[4px] border-r-[4px] border-t-2 border-l-2 border-[#292524] shadow-[0_4px_0_#1c1917] active:translate-y-[2px] active:border-b-0 active:border-r-0 active:shadow-none transition-all text-sm uppercase tracking-wider cursor-pointer flex items-center justify-center whitespace-nowrap"
                   >
                     Cancel
                   </button>
                   <button
+                    type="button"
                     onClick={handleAction}
-                    className="flex-1 py-2.5 bg-[#dc2626] hover:bg-[#b91c1c] text-white font-bold rounded-xl border-b-[4px] border-[#7f1d1d] active:translate-y-[2px] active:border-b-0 transition-all text-sm uppercase tracking-wider"
+                    className="w-full min-h-[46px] px-3 py-2.5 bg-[#991b1b] hover:bg-[#b91c1c] text-white font-bold rounded-xl border-b-[4px] border-r-[4px] border-t-2 border-l-2 border-[#450a0a] shadow-[0_4px_0_#2a0606] active:translate-y-[2px] active:border-b-0 active:border-r-0 active:shadow-none transition-all text-sm uppercase tracking-wider cursor-pointer flex items-center justify-center whitespace-nowrap"
                   >
-                    Leave
+                    Stage Select
                   </button>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowConfirm(false);
+                    leaveRoom();
+                  }}
+                  className="relative z-10 -mt-1 text-xs font-game-sub font-bold text-red-900/80 hover:text-red-700 underline underline-offset-4 uppercase tracking-wider cursor-pointer"
+                >
+                  Or Leave Room Completely
+                </button>
               </div>
             </div>
           </div>
@@ -250,7 +263,7 @@ export default function TopRightMenu({ inline = false }: TopRightMenuProps) {
 
       {/* โมดอลยืนยันการออกจากระบบ */}
       {showConfirm && (
-        <div className="fixed inset-0 bg-black/75 z-[100] flex items-center justify-center backdrop-blur-sm p-4 font-game-body">
+        <div className="fixed inset-0 bg-black/75 z-[125] flex items-center justify-center backdrop-blur-sm p-4 font-game-body">
           <div className="bg-[#3d1f0f] border-[6px] border-[#1a0b05] rounded-2xl p-2 shadow-[0_15px_0_rgba(0,0,0,0.8),0_25px_50px_rgba(0,0,0,0.9)] max-w-md w-full mx-auto animate-in fade-in zoom-in duration-200">
             <div className="bg-[#fef3c7] border-[4px] border-[#5c2e16] rounded-xl p-6 sm:p-8 relative overflow-hidden flex flex-col items-center gap-5">
               <div className="absolute inset-0 opacity-10 bg-[radial-gradient(circle_at_center,_#3d1f0f_1.5px,_transparent_1.5px)] bg-[size:12px_12px]" />
@@ -263,19 +276,21 @@ export default function TopRightMenu({ inline = false }: TopRightMenuProps) {
                 </h3>
                 <p className="text-center text-sm sm:text-base text-[#5c2e0b] font-game-body font-medium leading-relaxed">
                   {isGame
-                    ? "Are you sure you want to leave the current dungeon stage and return to Stage Select?"
+                    ? "Are you sure you want to leave this stage? Both you and your partner will return to Stage Select and current progress will be lost."
                     : "Are you sure you want to log out of your account session?"}
                 </p>
-                <div className="flex gap-3 sm:gap-4 w-full mt-3 font-game-sub">
+                <div className="grid grid-cols-2 gap-3 sm:gap-4 w-full mt-3 items-stretch font-game-sub">
                   <button
+                    type="button"
                     onClick={() => setShowConfirm(false)}
-                    className="flex-1 py-2.5 bg-[#78716c] hover:bg-[#57534e] text-white font-bold text-sm sm:text-base rounded-xl border-b-[4px] border-r-[4px] border-t-2 border-l-2 border-[#292524] shadow-[0_4px_0px_#1c1917] active:translate-y-[4px] active:border-b-0 active:border-r-0 active:shadow-none transition-all duration-75 uppercase tracking-wider"
+                    className="w-full min-h-[46px] px-3 py-2.5 bg-[#78716c] hover:bg-[#57534e] text-white font-bold text-sm sm:text-base rounded-xl border-b-[4px] border-r-[4px] border-t-2 border-l-2 border-[#292524] shadow-[0_4px_0px_#1c1917] active:translate-y-[4px] active:border-b-0 active:border-r-0 active:shadow-none transition-all duration-75 uppercase tracking-wider flex items-center justify-center whitespace-nowrap cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
+                    type="button"
                     onClick={handleAction}
-                    className="flex-1 py-2.5 bg-[#991b1b] hover:bg-[#b91c1c] text-white font-bold text-sm sm:text-base rounded-xl border-b-[4px] border-r-[4px] border-t-2 border-l-2 border-[#450a0a] shadow-[0_4px_0px_#2a0606] active:translate-y-[4px] active:border-b-0 active:border-r-0 active:shadow-none transition-all duration-75 uppercase tracking-wider"
+                    className="w-full min-h-[46px] px-3 py-2.5 bg-[#991b1b] hover:bg-[#b91c1c] text-white font-bold text-sm sm:text-base rounded-xl border-b-[4px] border-r-[4px] border-t-2 border-l-2 border-[#450a0a] shadow-[0_4px_0px_#2a0606] active:translate-y-[4px] active:border-b-0 active:border-r-0 active:shadow-none transition-all duration-75 uppercase tracking-wider flex items-center justify-center whitespace-nowrap cursor-pointer"
                   >
                     {isGame ? "Leave" : "Logout"}
                   </button>

@@ -125,24 +125,19 @@ export default function BlockCodePanel({
             />
           </div>
 
-          {/* ป้ายแจ้งเตือนโหมดดูอย่างเดียว (VIEW ONLY) สำหรับ Navigator */}
+          {/* ป้ายแจ้งเตือนโหมดดูอย่างเดียว (VIEW ONLY) มุมขวาล่าง เพื่อไม่ให้บังบล็อกโค้ดระหว่างตรวจ */}
           {readOnly && (
             <div
-              className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none p-3"
-              style={{ left: `${flyoutWidth}px` }}
+              className="absolute bottom-3 right-3 z-20 pointer-events-none max-w-[78%]"
+              style={{ maxWidth: `${Math.max(150, wsWidth - 18)}px` }}
             >
-              <div className="bg-[#1e1008]/92 border-2 border-[#b8944f]/80 rounded-2xl px-4 py-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.6)] backdrop-blur-sm flex flex-col items-center gap-1 max-w-[92%] text-center">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
-                  <span
-                    className="text-amber-300 text-xs sm:text-sm font-bold font-bungee tracking-wide uppercase"
-                    style={{ textShadow: "1px 1px 0 #000" }}
-                  >
-                    VIEW ONLY
-                  </span>
-                </div>
-                <span className="text-[#fef3c7] text-xs font-game-body font-medium leading-snug">
-                  Observing code. Switch to DRIVER during Role Swap to edit blocks.
+              <div className="bg-[#1e1008]/92 border-2 border-[#b8944f]/85 rounded-xl px-3 py-1.5 shadow-[0_4px_14px_rgba(0,0,0,0.55)] backdrop-blur-sm flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
+                <span
+                  className="text-amber-300 text-xs font-bold font-bungee tracking-wide uppercase whitespace-nowrap"
+                  style={{ textShadow: "1px 1px 0 #000" }}
+                >
+                  VIEW ONLY
                 </span>
               </div>
             </div>
@@ -218,17 +213,17 @@ export default function BlockCodePanel({
               className="absolute inset-0 bg-black/60 backdrop-blur-sm z-40 flex items-center justify-center pointer-events-none p-3"
               style={{ left: `${flyoutWidth}px` }}
             >
-              <div className="bg-[#3d1f0f] border-4 border-red-800 rounded-2xl p-4 sm:p-5 text-center shadow-[0_0_30px_rgba(220,38,38,0.5)] animate-bounce max-w-[92%]">
+              <div className="bg-[#3d1f0f] border-3 border-red-800 rounded-2xl p-3 sm:p-4 text-center shadow-[0_0_24px_rgba(220,38,38,0.5)] animate-in zoom-in-95 duration-150 max-w-[94%]">
                 <h3
-                  className="text-red-500 text-lg sm:text-xl md:text-2xl font-bold font-bungee uppercase tracking-wide mb-2"
-                  style={{ textShadow: "-2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000" }}
+                  className="text-red-500 text-sm sm:text-base xl:text-lg font-bold font-bungee uppercase tracking-wide mb-1.5"
+                  style={{ textShadow: "-1.5px -1.5px 0 #000, 1.5px -1.5px 0 #000, -1.5px 1.5px 0 #000, 1.5px 1.5px 0 #000" }}
                 >
                   EXECUTION ERROR
                 </h3>
-                <p className="text-white text-xs sm:text-sm md:text-base font-game-body tracking-wide">
+                <p className="text-white text-xs sm:text-sm font-game-body tracking-wide">
                   {executionError}
                 </p>
-                <p className="text-gray-300 text-xs mt-2.5 animate-pulse font-game-sub uppercase tracking-wider">
+                <p className="text-gray-300 text-[11px] mt-2 animate-pulse font-game-sub uppercase tracking-wider">
                   Click anywhere to dismiss
                 </p>
               </div>

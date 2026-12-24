@@ -39,6 +39,7 @@ function toCoord(x: number, y: number, playableSize = 13): string {
  *   0  = เคยฝึกสอนแล้ว (รอเพื่อนร่วมทีม)
  *   1  = แนะนำเกมและบทบาทผู้เล่น (Welcome & Role Intro)
  *   2  = ทำความเข้าใจแผนที่ (Driver: ธงเป้าหมาย & กับดัก / Navigator: กำแพงหิน & หมอก Fog of War)
+ *   5  = แจ้งเตือนระบบการสลับบทบาท (Role Swap) และเวลารวมดันเจี้ยน (แสดงก่อนเริ่มฝึกซ้อม)
  *   3  = นับถอยหลัง 5 วินาทีก่อนเริ่มภารกิจฝึกฝนจริง
  *
  *   -- ฝั่ง DRIVER Interactive --
@@ -75,7 +76,6 @@ export function useTutorial({
   });
   const [partnerReady, setPartnerReady] = useState(false);
   const [countdown, setCountdown] = useState(5);
-  const justCompletedRef = useRef(false);
 
   // อัปเดตตำแหน่งผู้เล่น กำแพง และกับดักล่าสุดลงใน Ref สำหรับการตรวจสอบความถูกต้องของแชต
   const playerPosRef = useRef(playerPos);
@@ -455,7 +455,6 @@ export function useTutorial({
     if (step === 12 || step === 22 || step === 0) {
       setTutorialStep(99);
       if (localStorage.getItem("tutorialCompleted") !== "true") {
-        justCompletedRef.current = true;
         localStorage.setItem("tutorialCompleted", "true");
       }
     }
@@ -497,17 +496,6 @@ export function useTutorial({
       socket.off("sync_game_state", onSyncGlobal);
     };
   }, [socket, completeTutorialIfReady]);
-
-  // Step 5 delay after completion
-  useEffect(() => {
-    if (tutorialStep === 99 && justCompletedRef.current) {
-      const timer = setTimeout(() => {
-        setTutorialStep(5);
-      }, 5000);
-      justCompletedRef.current = false;
-      return () => clearTimeout(timer);
-    }
-  }, [tutorialStep]);
 
   const markSelfReady = useCallback(() => {
     setSelfReady(true);

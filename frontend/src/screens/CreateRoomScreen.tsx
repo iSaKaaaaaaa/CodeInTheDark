@@ -29,7 +29,8 @@ export default function CreateRoomScreen() {
     }
   };
 
-  const roomName = `${username || 'Explorer'}'s Room`;
+  const hostName = players.length > 0 ? players[0].username : (isHost ? username : 'Host');
+  const roomName = `${hostName || 'Explorer'}'s Room`;
 
   return (
     <div
@@ -198,11 +199,11 @@ export default function CreateRoomScreen() {
               >
                 <div className="flex items-center gap-3 sm:gap-3.5">
                   <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-[#b45309] border-2 border-[#5c2e0b] flex items-center justify-center text-white text-lg sm:text-xl font-bold shadow-[inset_0_-2.5px_0_rgba(0,0,0,0.25)] font-pixel">
-                    {(players.length > 0 ? players[0].username : username || "H").charAt(0).toUpperCase()}
+                    {(hostName || "H").charAt(0).toUpperCase()}
                   </div>
                   <div className="flex flex-col items-start">
                     <span className="text-2xl sm:text-3xl font-bold text-[#382503] uppercase tracking-wider font-pixel leading-none">
-                      {players.length > 0 ? players[0].username : username || "HOST"}
+                      {hostName || "HOST"}
                     </span>
                     <span className="text-xs text-[#7c532b] font-game-sub font-semibold mt-0.5 uppercase tracking-wide">
                       Room Host

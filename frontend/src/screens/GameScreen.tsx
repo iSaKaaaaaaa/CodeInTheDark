@@ -26,6 +26,7 @@ function TutorialCard({
   onNext,
   disabled = false,
   className = '',
+  widthClass = 'max-w-[600px] w-[92vw]',
 }: {
   title: string;
   titleColor?: string;
@@ -35,9 +36,10 @@ function TutorialCard({
   onNext: () => void;
   disabled?: boolean;
   className?: string;
+  widthClass?: string;
 }) {
   return (
-    <div className={`pointer-events-auto max-w-[600px] w-[92vw] mx-auto shadow-[0_20px_50px_rgba(0,0,0,0.85)] rounded-xl ${className} font-game-body`}>
+    <div className={`pointer-events-auto ${widthClass} mx-auto shadow-[0_20px_50px_rgba(0,0,0,0.85)] rounded-xl ${className} font-game-body`}>
       {/* กรอบไม้ด้านบน */}
       <div className="mx-2 h-4 sm:h-5 rounded-t-md relative" style={{
         background: 'linear-gradient(180deg, #8B5E3C 0%, #6B3F1F 40%, #5C2E18 100%)',
@@ -118,16 +120,43 @@ const formatTime = (seconds: number) => {
  */
 export default function GameScreen() {
   const serverMapData = useSocketStore((state) => state.mapData);
+  const rejoinSnapshot = useSocketStore((state) => state.rejoinSnapshot);
 
   if (!serverMapData) {
     return <div className="h-screen flex items-center justify-center text-white bg-black font-game-sub text-2xl">Generating Map...</div>;
   }
 
-  return <GameContent key={`${serverMapData.stageId || 'stage'}-${serverMapData.seed ?? 0}`} mapData={serverMapData} />;
+  return (
+    <GameContent
+      key={`${serverMapData.stageId || 'stage'}-${serverMapData.seed ?? 0}-${rejoinSnapshot?.ts ?? 0}`}
+      mapData={serverMapData}
+      rejoinSnapshot={rejoinSnapshot}
+    />
+  );
 }
 
-function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSocketStore.getState>['mapData']> }) {
-  const { username, socket, role, setRole, startGame, returnToStageSelect, leaveRoom, dungeonTimeLeft, setDungeonTimeLeft, swapTimeLeft, setSwapTimeLeft, players } = useSocketStore();
+function GameContent({
+  mapData,
+  rejoinSnapshot,
+}: {
+  mapData: NonNullable<ReturnType<typeof useSocketStore.getState>['mapData']>;
+  rejoinSnapshot: ReturnType<typeof useSocketStore.getState>['rejoinSnapshot'];
+}) {
+  const {
+    username,
+    socket,
+    role,
+    setRole,
+    startGame,
+    returnToStageSelect,
+    leaveRoom,
+    dungeonTimeLeft,
+    setDungeonTimeLeft,
+    swapTimeLeft,
+    setSwapTimeLeft,
+    players,
+    partnerReconnecting,
+  } = useSocketStore();
   const isHost = players.length > 0 ? players[0].username === username : role === 'driver';
   const { walls: WALLS, start: START, goal: GOAL } = mapData;
 
@@ -138,22 +167,23 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
   const stageDungeonTime = mapData.dungeonTime ?? DUNGEON_TIME;
   const stageSwapTime = mapData.swapTime ?? SWAP_TIME;
   const stageFogRadius = mapData.fogRadius ?? 5;
-  const isTutorialStage = mapData.isTutorial ?? (stageId === "1-1");
+  const isTutorialStage = (mapData.isTutorial ?? (stageId === "1-1")) && !rejoinSnapshot;
 
   const workspaceRef = useRef<Blockly.WorkspaceSvg | null>(null);
-  const [playerX, setPlayerX] = useState(START.x);
-  const [playerY, setPlayerY] = useState(START.y);
-  const [direction, setDirection] = useState<"up" | "right" | "down" | "left">("up");
-  const [isWin, setIsWin] = useState(false);
-  const [isLose, setIsLose] = useState(false);
-  const [loseReason, setLoseReason] = useState<"blocks" | "time" | null>(null);
+  const [playerX, setPlayerX] = useState(rejoinSnapshot?.playerX ?? START.x);
+  const [playerY, setPlayerY] = useState(rejoinSnapshot?.playerY ?? START.y);
+  const [direction, setDirection] = useState<"up" | "right" | "down" | "left">(rejoinSnapshot?.direction ?? "up");
+  const [isWin, setIsWin] = useState(rejoinSnapshot?.isWin ?? false);
+  const [isLose, setIsLose] = useState(rejoinSnapshot?.isLose ?? false);
+  const [loseReason, setLoseReason] = useState<"blocks" | "time" | null>(rejoinSnapshot?.loseReason ?? null);
   const [panelKey, setPanelKey] = useState(0);
-  const [availableQuota, setAvailableQuota] = useState(stageMaxBlocks);
-  const [blocksLeft, setBlocksLeft] = useState(stageMaxBlocks);
-  const [executionError, setExecutionError] = useState<string | null>(null);
+  const [availableQuota, setAvailableQuota] = useState(rejoinSnapshot?.availableQuota ?? stageMaxBlocks);
+  const [blocksLeft, setBlocksLeft] = useState(rejoinSnapshot?.blocksLeft ?? stageMaxBlocks);
+  const [executionError, setExecutionError] = useState<string | null>(rejoinSnapshot?.executionError ?? null);
   const [showSwapAlert, setShowSwapAlert] = useState(false);
+  const [showLeaveRoomConfirm, setShowLeaveRoomConfirm] = useState(false);
   const [showTrapIntro, setShowTrapIntro] = useState(() => {
-    return stageId === "2-1" && sessionStorage.getItem("trapIntroSeen_2_1") !== "true";
+    return stageId === "2-1" && !rejoinSnapshot && sessionStorage.getItem("trapIntroSeen_2_1") !== "true";
   });
 
   const dismissTrapIntro = useCallback(() => {
@@ -161,13 +191,18 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
     setShowTrapIntro(false);
   }, []);
 
-  const isWinRef = useRef(false);
-  const isLoseRef = useRef(false);
+  const isWinRef = useRef(rejoinSnapshot?.isWin ?? false);
+  const isLoseRef = useRef(rejoinSnapshot?.isLose ?? false);
   const roleRef = useRef(role);
-  const availableQuotaRef = useRef(stageMaxBlocks);
+  const availableQuotaRef = useRef(rejoinSnapshot?.availableQuota ?? stageMaxBlocks);
 
   useEffect(() => { isWinRef.current = isWin; isLoseRef.current = isLose; roleRef.current = role; }, [isWin, isLose, role]);
   useEffect(() => { availableQuotaRef.current = availableQuota; if (workspaceRef.current) workspaceRef.current.options.maxBlocks = availableQuota; }, [availableQuota]);
+  useEffect(() => {
+    if ((mapData.isTutorial ?? stageId === "1-1") && rejoinSnapshot && socket) {
+      socket.emit("sync_game_state", { tutorialReady: true });
+    }
+  }, [mapData.isTutorial, stageId, rejoinSnapshot, socket]);
 
   // ปิดป้ายแจ้งเตือนสลับบทบาทอัตโนมัติหลังจากแสดงครบ 3 วินาที
   useEffect(() => {
@@ -232,16 +267,61 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
   const dragNum = hasTraps ? 3 : 2;
   const runNum = hasTraps ? 4 : 3;
 
-  useGameTimer({ socket, role, setRole, tutorialStepRef, isWinRef, isLoseRef, workspaceRef, availableQuotaRef, dungeonTime: stageDungeonTime, swapTime: stageSwapTime, maxBlocks: stageMaxBlocks, setIsLose, setLoseReason, setShowSwapAlert, setBlocksLeft, setExecutionError, setDungeonTimeLeft, setSwapTimeLeft });
-  useGameSync({ socket, role, setRole, workspaceRef, availableQuotaRef, swapTime: stageSwapTime, setPlayerX, setPlayerY, setDirection, setBlocksLeft, setAvailableQuota, setIsWin, setIsLose, setLoseReason, setDungeonTimeLeft, setSwapTimeLeft, setShowSwapAlert, setExecutionError, setPanelKey });
-  const { runProgram, resetGameToNewStart, emitGameState } = useGameMovement({
+  useGameTimer({
     socket,
     role,
+    setRole,
+    tutorialStepRef,
+    isWinRef,
+    isLoseRef,
+    workspaceRef,
+    availableQuotaRef,
+    isPaused: showTrapIntro || Boolean(partnerReconnecting),
+    dungeonTime: stageDungeonTime,
+    swapTime: stageSwapTime,
+    maxBlocks: stageMaxBlocks,
+    setIsLose,
+    setLoseReason,
+    setShowSwapAlert,
+    setBlocksLeft,
+    setExecutionError,
+    setDungeonTimeLeft,
+    setSwapTimeLeft,
+  });
+  useGameSync({
+    socket,
+    role,
+    isHost,
+    setRole,
+    workspaceRef,
+    availableQuotaRef,
+    swapTime: stageSwapTime,
+    setPlayerX,
+    setPlayerY,
+    setDirection,
+    setBlocksLeft,
+    setAvailableQuota,
+    setIsWin,
+    setIsLose,
+    setLoseReason,
+    setDungeonTimeLeft,
+    setSwapTimeLeft,
+    setShowSwapAlert,
+    setExecutionError,
+    setPanelKey,
+  });
+  const { runProgram, resetGameToNewStart, emitGameState, cancelExecution } = useGameMovement({
+    socket,
+    role,
+    setRole,
     isHost,
     username,
     workspaceRef,
     availableQuotaRef,
     tutorialStepRef,
+    isWinRef,
+    isLoseRef,
+    onTutorialRunCompleted: onTutorialRunPressed,
     mapData,
     physicalSize,
     dungeonTime: stageDungeonTime,
@@ -251,8 +331,6 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
     direction,
     blocksLeft,
     availableQuota,
-    dungeonTimeLeft,
-    swapTimeLeft,
 
     isWin,
     isLose,
@@ -273,13 +351,14 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
     setPanelKey,
   });
 
-  // Reset chat, character position, timers, and blocks when tutorial ends
+  // Reset chat, character position, timers, and blocks when tutorial ends (including veteran step 0 -> 99)
   const [chatResetSignal, setChatResetSignal] = useState(0);
   const prevTutorialStepRef = useRef(tutorialStep);
   useEffect(() => {
     const prev = prevTutorialStepRef.current;
     prevTutorialStepRef.current = tutorialStep;
-    if (prev !== 99 && tutorialStep === 99 && (prev === 12 || prev === 22)) {
+    if (prev !== 99 && tutorialStep === 99 && (prev === 0 || prev === 12 || prev === 22)) {
+      cancelExecution();
       setChatResetSignal((n) => n + 1);
       setPlayerX(START.x);
       setPlayerY(START.y);
@@ -291,7 +370,12 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
       setBlocksLeft(stageMaxBlocks);
       setExecutionError(null);
       if (workspaceRef.current) {
-        workspaceRef.current.clear();
+        Blockly.Events.disable();
+        try {
+          workspaceRef.current.clear();
+        } finally {
+          Blockly.Events.enable();
+        }
       }
       if (role === "driver" && socket) {
         socket.emit("sync_game_state", {
@@ -307,19 +391,38 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
         socket.emit("sync_blockly", "<xml></xml>");
       }
     }
-  }, [tutorialStep, START.x, START.y, role, socket, stageDungeonTime, stageSwapTime, stageMaxBlocks, setDungeonTimeLeft, setSwapTimeLeft]);
+  }, [tutorialStep, START.x, START.y, role, socket, stageDungeonTime, stageSwapTime, stageMaxBlocks, setDungeonTimeLeft, setSwapTimeLeft, cancelExecution]);
 
   const prevMapDataRef = useRef(mapData);
   useEffect(() => { if (prevMapDataRef.current !== mapData) { prevMapDataRef.current = mapData; resetGameToNewStart(); } }, [mapData, resetGameToNewStart]);
 
+  const restoredXmlRef = useRef(false);
+  const initialRejoinXmlRef = useRef(rejoinSnapshot?.workspaceXml);
   const handleWorkspaceReady = useCallback((ws: Blockly.WorkspaceSvg) => {
     workspaceRef.current = ws;
     ws.options.maxBlocks = availableQuotaRef.current;
+    const savedXml = initialRejoinXmlRef.current;
+    if (!restoredXmlRef.current && savedXml && savedXml !== "<xml></xml>") {
+      restoredXmlRef.current = true;
+      try {
+        const dom = Blockly.utils.xml.textToDom(savedXml);
+        Blockly.Events.disable();
+        try {
+          ws.clear();
+          Blockly.Xml.domToWorkspace(dom, ws);
+        } finally {
+          Blockly.Events.enable();
+        }
+      } catch (e) {
+        console.warn("Failed to restore Blockly workspace XML on rejoin", e);
+      }
+    }
     ws.addChangeListener((event) => {
-      // Quest 2 passes only after the block is DROPPED in the workspace (not just picked up).
-      // BLOCK_CREATE fires as soon as the drag starts, so wait for the drag to end,
-      // then confirm the block survived (dropping on the toolbox/trash deletes it).
-      if (event.type === Blockly.Events.BLOCK_DRAG && !(event as Blockly.Events.BlockDrag).isStart) {
+      // Quest 2 passes when block order is updated via drag OR keyboard Delete/Backspace
+      if (
+        (event.type === Blockly.Events.BLOCK_DRAG && !(event as Blockly.Events.BlockDrag).isStart) ||
+        (event.type === Blockly.Events.BLOCK_DELETE && tutorialStepRef.current === 11)
+      ) {
         setTimeout(() => {
           const orderedBlocks = ws.getAllBlocks(true);
           if (orderedBlocks.length > 0) {
@@ -371,7 +474,7 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
       onClick={handleScreenClick}
     >
       {/* Tutorial Overlay */}
-      {(tutorialStep === 0 || tutorialStep === 1 || tutorialStep === 2 || tutorialStep === 3) && (
+      {(tutorialStep === 0 || tutorialStep === 1 || tutorialStep === 2 || tutorialStep === 3 || tutorialStep === 5) && (
         <div className="fixed inset-0 z-[100] bg-black/75 pointer-events-auto backdrop-blur-sm transition-opacity duration-300" />
       )}
 
@@ -461,10 +564,10 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
             </div>
           )}
 
-          {/* Step 2: Map Focus & Key Objective */}
+          {/* Step 2: Map Focus & Key Objective — anchored over unused Column 3 on PC */}
           {tutorialStep === 2 && (
-            <div className="absolute top-1/2 -translate-y-1/2 right-[2%] lg:right-[6%] xl:right-[10%] animate-in fade-in slide-in-from-right-8 duration-300">
-              <TutorialCard title="MAP & MISSION" titleColor="#2B6CB0" titleBorder="#1A365D" buttonText="GOT IT ➔" onNext={() => setTutorialStep(3)}>
+            <div className="absolute top-1/2 -translate-y-1/2 right-3 lg:right-4 w-[min(92vw,370px)] md:w-[27vw] md:max-w-[390px] animate-in fade-in slide-in-from-right-8 duration-300">
+              <TutorialCard widthClass="w-full" title="MAP & MISSION" titleColor="#2B6CB0" titleBorder="#1A365D" buttonText="NEXT ➔" onNext={() => setTutorialStep(5)}>
                 {role === "driver" ? (
                   <div className="space-y-2">
                     <p className="text-sm sm:text-base">Look at the <Badge color="bg-red-100 text-red-800 border-red-800">GOAL FLAG</Badge> on the map! It may be in a corner or along an edge.</p>
@@ -518,8 +621,9 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
 
           {/* ─── DRIVER INTERACTIVE STEPS ─── */}
           {tutorialStep === 10 && (
-            <div className="absolute top-4 right-[2%] lg:right-[4%] max-w-[540px] animate-in fade-in slide-in-from-top-4 duration-300">
+            <div className="absolute top-16 md:top-20 right-3 lg:right-4 w-[min(92vw,370px)] md:w-[27vw] md:max-w-[390px] animate-in fade-in slide-in-from-top-4 duration-300">
               <TutorialCard
+                widthClass="w-full"
                 title={`MISSION 1/${driverTotal} (DRIVER)`}
                 titleColor="#2563eb"
                 titleBorder="#1e40af"
@@ -539,8 +643,9 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
 
           {/* Driver trap mission: only the Driver sees traps, so they must warn the Navigator */}
           {tutorialStep === 13 && (
-            <div className="absolute top-4 right-[2%] lg:right-[4%] max-w-[540px] animate-in fade-in slide-in-from-top-4 duration-300">
+            <div className="absolute top-16 md:top-20 right-3 lg:right-4 w-[min(92vw,370px)] md:w-[27vw] md:max-w-[390px] animate-in fade-in slide-in-from-top-4 duration-300">
               <TutorialCard
+                widthClass="w-full"
                 title={`MISSION 2/${driverTotal} (DRIVER)`}
                 titleColor="#dc2626"
                 titleBorder="#7f1d1d"
@@ -559,8 +664,9 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
           )}
 
           {tutorialStep === 11 && (
-            <div className="absolute top-16 md:top-20 left-[24%] md:left-[28%] lg:left-[32%] xl:left-[34%] max-w-[520px] pointer-events-auto animate-in fade-in slide-in-from-top-4 duration-300">
+            <div className="absolute top-16 md:top-20 inset-x-3 md:inset-x-auto md:left-[23%] md:right-[29.5%] max-w-[490px] mx-auto pointer-events-auto animate-in fade-in slide-in-from-top-4 duration-300">
               <TutorialCard
+                widthClass="w-full"
                 title={`MISSION ${dragNum}/${driverTotal} (DRIVER)`}
                 titleColor="#d97706"
                 titleBorder="#b45309"
@@ -579,8 +685,9 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
           )}
 
           {tutorialStep === 12 && (
-            <div className="absolute top-16 md:top-20 left-[24%] md:left-[28%] lg:left-[32%] xl:left-[34%] max-w-[520px] pointer-events-auto animate-in fade-in slide-in-from-top-4 duration-300">
+            <div className="absolute top-16 md:top-20 inset-x-3 md:inset-x-auto md:left-[23%] md:right-[29.5%] max-w-[490px] mx-auto pointer-events-auto animate-in fade-in slide-in-from-top-4 duration-300">
               <TutorialCard
+                widthClass="w-full"
                 title={`MISSION ${runNum}/${driverTotal} (DRIVER)`}
                 titleColor="#16a34a"
                 titleBorder="#14532d"
@@ -602,8 +709,9 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
 
           {/* ─── NAVIGATOR INTERACTIVE STEPS ─── */}
           {tutorialStep === 20 && (
-            <div className="absolute top-4 right-[2%] lg:right-[4%] max-w-[540px] animate-in fade-in slide-in-from-top-4 duration-300">
+            <div className="absolute top-16 md:top-20 right-3 lg:right-4 w-[min(92vw,370px)] md:w-[27vw] md:max-w-[390px] animate-in fade-in slide-in-from-top-4 duration-300">
               <TutorialCard
+                widthClass="w-full"
                 title="MISSION 1/2 (NAVIGATOR)"
                 titleColor="#0284c7"
                 titleBorder="#0369a1"
@@ -622,8 +730,9 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
           )}
 
           {tutorialStep === 22 && (
-            <div className="absolute top-4 right-[2%] lg:right-[4%] max-w-[540px] animate-in fade-in slide-in-from-top-4 duration-300">
+            <div className="absolute top-16 md:top-20 inset-x-3 md:inset-x-auto md:left-[23%] md:right-[29.5%] max-w-[490px] mx-auto animate-in fade-in slide-in-from-top-4 duration-300">
               <TutorialCard
+                widthClass="w-full"
                 title="MISSION 2/2 (NAVIGATOR)"
                 titleColor="#0284c7"
                 titleBorder="#0369a1"
@@ -635,19 +744,19 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
                   Notice that the code panel on the right is marked <Badge color="bg-amber-100 text-amber-900 border-amber-900">VIEW ONLY</Badge> so you can audit the Driver's code in real time.
                 </p>
                 <p className="mt-1.5 text-xs text-[#8b6840]">
-                  Roles swap every 2 minutes! When ready, click READY below.
+                  Roles swap every {formatTime(stageSwapTime)}! When ready, click READY below.
                 </p>
               </TutorialCard>
             </div>
           )}
 
-          {/* Step 5: Role Swap Explainer */}
+          {/* Step 5: Role Swap Explainer (runs BEFORE practice & real game) */}
           {tutorialStep === 5 && (
             <div className="absolute top-[15%] left-1/2 -translate-x-1/2 animate-in fade-in slide-in-from-top-8 duration-300">
-              <TutorialCard title="ROLE SWAP SYSTEM" titleColor="#eab308" titleBorder="#a16207" buttonText="GOT IT ➔" onNext={() => setTutorialStep(99)}>
+              <TutorialCard title="ROLE SWAP SYSTEM" titleColor="#eab308" titleBorder="#a16207" buttonText="GOT IT ➔" onNext={() => setTutorialStep(3)}>
                 <p className="text-sm sm:text-base">Watch the <Badge color="bg-green-100 text-green-800 border-green-700">ROLE SWAP</Badge> timer at the top!</p>
                 <p className="mt-2 text-sm sm:text-base">When it reaches zero, you and your partner <Badge color="bg-orange-100 text-orange-800 border-orange-800">SWAP ROLES</Badge> instantly.</p>
-                <p className="mt-2 text-sm sm:text-base">Keep an eye on <Badge color="bg-red-100 text-red-700 border-red-400">STAGE TIME (5 MIN)</Badge>. If it runs out, you lose!</p>
+                <p className="mt-2 text-sm sm:text-base">Keep an eye on <Badge color="bg-red-100 text-red-700 border-red-400">STAGE TIME ({formatTime(stageDungeonTime)})</Badge>. If it runs out, you lose!</p>
               </TutorialCard>
             </div>
           )}
@@ -657,7 +766,7 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
       {/* ─── 3-COLUMN GAME LAYOUT: CHAT (LEFT) | MAP (CENTER) | TOOLBOX (RIGHT) ─── */}
       <div className="w-full mx-auto flex flex-col flex-1 p-2 md:p-3 lg:p-3.5 gap-2 md:gap-2.5 relative min-h-0 font-game-body">
         {/* Top Header */}
-        <div className={`shrink-0 transition-all duration-300 ${tutorialStep === 5 ? 'relative z-[105] ring-4 ring-white/60 shadow-[0_0_30px_rgba(255,255,255,0.4)] rounded-xl pointer-events-none bg-black/50' : ''}`}>
+        <div className={`shrink-0 transition-all duration-300 ${tutorialStep === 5 ? 'relative z-[105] ring-4 ring-white/60 shadow-[0_0_30px_rgba(255,255,255,0.4)] rounded-xl bg-black/50' : ''}`}>
           <GameHeader
             role={role === "driver" ? "DRIVER" : "NAVIGATOR"}
             dungeonTime={formatTime(dungeonTimeLeft)}
@@ -686,6 +795,7 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
               isTutorialActive={tutorialStep === 10 || tutorialStep === 13 || tutorialStep === 20}
               mockMessage={mockMessage}
               resetSignal={chatResetSignal}
+              initialMessages={rejoinSnapshot?.chatHistory}
             />
           </div>
 
@@ -722,7 +832,7 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
               blocksLeft={blocksLeft}
               maxBlocks={stageMaxBlocks}
               onReady={handleWorkspaceReady}
-              onRun={role === "driver" ? (() => { runProgram(); onTutorialRunPressed(); }) : undefined}
+              onRun={role === "driver" ? runProgram : undefined}
               readOnly={role !== "driver"}
               executionError={executionError}
             />
@@ -737,7 +847,7 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
             title="NEW MECHANIC: TOMB TRAPS"
             titleColor="#dc2626"
             titleBorder="#7f1d1d"
-            buttonText="GOT IT"
+            buttonText="GOT IT ➔"
             onNext={dismissTrapIntro}
           >
             <p className="text-sm sm:text-base">
@@ -750,7 +860,7 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
               </div>
               <div className="bg-[#f5e6c8] border border-[#b8944f] rounded-lg p-2">
                 <div className="font-bold text-[#991b1b]">🔺 SPIKE</div>
-                <div className="text-[#7c532b]">Bounce back 1</div>
+                <div className="text-[#7c532b]">Bounce back 1 tile</div>
               </div>
               <div className="bg-[#f5e6c8] border border-[#b8944f] rounded-lg p-2">
                 <div className="font-bold text-[#7c2d12]">🕳️ HOLE</div>
@@ -765,10 +875,10 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
       {isWin && (() => {
         const blocksUsed = stageMaxBlocks - blocksLeft;
         const timeUsed = stageDungeonTime - dungeonTimeLeft;
-        const blockThreshold = Math.round(stageMaxBlocks * 0.8);
-        const timeThreshold = Math.round(stageDungeonTime * 0.8);
-        const star2 = blocksUsed < blockThreshold;
-        const star3 = timeUsed < timeThreshold;
+        const blockThreshold = Math.max(1, mapData.star2Blocks ?? (stageMaxBlocks - 10));
+        const timeThreshold = Math.max(60, stageDungeonTime - 60);
+        const star2 = blocksUsed <= blockThreshold;
+        const star3 = timeUsed <= timeThreshold;
         const nextStageId = getNextStageId(stageId);
         const nextStage = nextStageId ? getStageById(nextStageId) : undefined;
         const canPlayNext = Boolean(nextStage && nextStage.implementedInBuild);
@@ -788,25 +898,25 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
                     </div>
                     <div className="flex flex-col items-center mb-6">
                       <span className={`text-6xl md:text-7xl drop-shadow-[0_6px_6px_rgba(0,0,0,0.8)] ${star2 ? '' : 'opacity-30 grayscale'}`}>⭐</span>
-                      <span className={`text-xs md:text-sm font-bold mt-2 font-game-sub uppercase tracking-wider ${star2 ? 'text-[#fde68a]' : 'text-gray-400'}`} style={{ textShadow: "1px 1px 0 #000" }}>Under {blockThreshold} Blocks</span>
+                      <span className={`text-xs md:text-sm font-bold mt-2 font-game-sub uppercase tracking-wider ${star2 ? 'text-[#fde68a]' : 'text-gray-400'}`} style={{ textShadow: "1px 1px 0 #000" }}>Within {blockThreshold} Blocks</span>
                     </div>
                     <div className="flex flex-col items-center">
                       <span className={`text-5xl md:text-6xl drop-shadow-[0_6px_6px_rgba(0,0,0,0.8)] ${star3 ? '' : 'opacity-30 grayscale'}`}>⭐</span>
-                      <span className={`text-xs md:text-sm font-bold mt-2 font-game-sub uppercase tracking-wider ${star3 ? 'text-[#fde68a]' : 'text-gray-400'}`} style={{ textShadow: "1px 1px 0 #000" }}>Under {formatTime(timeThreshold)}</span>
+                      <span className={`text-xs md:text-sm font-bold mt-2 font-game-sub uppercase tracking-wider ${star3 ? 'text-[#fde68a]' : 'text-gray-400'}`} style={{ textShadow: "1px 1px 0 #000" }}>Within {formatTime(timeThreshold)}</span>
                     </div>
                   </div>
                 </div>
-                <div className="absolute bottom-[20%] flex flex-wrap gap-3 md:gap-5 w-full justify-center px-6 font-game-sub">
+                <div className="absolute bottom-[20%] flex flex-wrap gap-3 md:gap-4 w-full justify-center px-14 md:px-24 font-game-sub">
                   {isHost ? (
                     <>
-                      <button className="bg-[#78716c] border-[3px] border-[#44403c] text-white font-bold py-2 md:py-2.5 px-5 md:px-7 text-sm md:text-base rounded-full hover:bg-[#57534e] active:scale-95 transition-all shadow-[0_4px_0_#44403c] uppercase tracking-wider cursor-pointer" onClick={returnToStageSelect}>Stage Select</button>
-                      <button className="bg-transparent border-[3px] border-[#B28B29] text-white font-bold py-2 md:py-2.5 px-5 md:px-7 text-sm md:text-base rounded-full hover:bg-white/20 active:scale-95 transition-all shadow-md uppercase tracking-wider cursor-pointer" onClick={resetGameToNewStart}>Play Again</button>
-                      <button className="bg-[#ea580c] border-[3px] border-[#c2410c] text-white font-bold py-2 md:py-2.5 px-6 md:px-9 text-sm md:text-base rounded-full hover:bg-[#c2410c] active:scale-95 transition-all shadow-[0_4px_0_#9a3412] uppercase tracking-wider cursor-pointer" onClick={() => (canPlayNext ? startGame(nextStage!.id) : returnToStageSelect())}>{canPlayNext ? "Next Stage ➔" : "Stage Select ➔"}</button>
+                      <button className="bg-[#78716c] border-b-[4px] border-r-[4px] border-t-2 border-l-2 border-[#292524] text-white font-bold py-2 md:py-2.5 px-4 md:px-6 text-xs sm:text-sm md:text-base rounded-2xl hover:bg-[#57534e] active:translate-y-[3px] active:border-b-0 active:border-r-0 transition-all shadow-[0_4px_0_#1c1917] uppercase tracking-wider cursor-pointer" onClick={returnToStageSelect}>Stage Select</button>
+                      <button className="bg-[#5c2e0b]/90 border-b-[4px] border-r-[4px] border-t-2 border-l-2 border-[#B28B29] text-white font-bold py-2 md:py-2.5 px-4 md:px-6 text-xs sm:text-sm md:text-base rounded-2xl hover:bg-[#78350f] active:translate-y-[3px] active:border-b-0 active:border-r-0 transition-all shadow-[0_4px_0_#382503] uppercase tracking-wider cursor-pointer" onClick={resetGameToNewStart}>Play Again</button>
+                      <button className="bg-[#ea580c] border-b-[4px] border-r-[4px] border-t-2 border-l-2 border-[#9a3412] text-white font-bold py-2 md:py-2.5 px-5 md:px-8 text-xs sm:text-sm md:text-base rounded-2xl hover:bg-[#c2410c] active:translate-y-[3px] active:border-b-0 active:border-r-0 transition-all shadow-[0_4px_0_#431407] uppercase tracking-wider cursor-pointer" onClick={() => (canPlayNext ? startGame(nextStage!.id) : returnToStageSelect())}>{canPlayNext ? "Next Stage ➔" : "Stage Select ➔"}</button>
                     </>
                   ) : (
                     <>
-                      <div className="bg-[#ea580c]/50 border-[3px] border-[#c2410c] text-white font-bold py-2 md:py-2.5 px-5 md:px-8 text-sm md:text-base rounded-full shadow-md flex items-center font-game-sub uppercase tracking-wider">Awaiting Host...</div>
-                      <button className="bg-[#78716c] border-[3px] border-[#44403c] text-white font-bold py-2 md:py-2.5 px-5 md:px-7 text-sm md:text-base rounded-full hover:bg-[#57534e] active:scale-95 transition-all shadow-[0_4px_0_#44403c] uppercase tracking-wider cursor-pointer" onClick={leaveRoom}>Leave Room</button>
+                      <div className="bg-[#ea580c]/50 border-2 border-[#c2410c] text-white font-bold py-2 md:py-2.5 px-5 md:px-8 text-sm md:text-base rounded-2xl shadow-md flex items-center font-game-sub uppercase tracking-wider">Awaiting Host...</div>
+                      <button className="bg-[#78716c] border-b-[4px] border-r-[4px] border-t-2 border-l-2 border-[#292524] text-white font-bold py-2 md:py-2.5 px-5 md:px-7 text-sm md:text-base rounded-2xl hover:bg-[#57534e] active:translate-y-[3px] active:border-b-0 active:border-r-0 transition-all shadow-[0_4px_0_#1c1917] uppercase tracking-wider cursor-pointer" onClick={() => setShowLeaveRoomConfirm(true)}>Leave Room</button>
                     </>
                   )}
                 </div>
@@ -825,26 +935,90 @@ function GameContent({ mapData }: { mapData: NonNullable<ReturnType<typeof useSo
               <h2 className="absolute top-[9%] text-2xl sm:text-3xl md:text-4xl font-bungee font-bold text-red-500 tracking-wide uppercase" style={{ textShadow: "-3px -3px 0 #000, 3px -3px 0 #000, -3px 3px 0 #000, 3px 3px 0 #000, 0 6px 0px rgba(0,0,0,0.8)" }}>
                 DEFEAT
               </h2>
-              <div className="absolute top-[40%] flex flex-col items-center justify-center w-full px-12">
+              <div className="absolute top-[40%] flex flex-col items-center justify-center w-full px-16 md:px-24">
                 <p className="text-lg sm:text-xl md:text-2xl font-bungee font-bold text-white text-center leading-relaxed uppercase tracking-wide" style={{ textShadow: "-2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000" }}>
                   {loseReason === "time" ? "TIME EXPIRED!" : "OUT OF BLOCKS!"}
                 </p>
                 <p className="text-sm sm:text-base md:text-lg font-game-body text-gray-300 mt-2 text-center" style={{ textShadow: "-1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000" }}>
-                  {loseReason === "time" ? "Dungeon exploration time ran out." : "You have exhausted all allowable command blocks."}
+                  {loseReason === "time" ? "Dungeon exploration time ran out." : "You ran out of command blocks."}
                 </p>
               </div>
-              <div className="absolute bottom-[20%] flex flex-wrap gap-3 md:gap-6 w-full justify-center px-6 font-game-sub">
+              <div className="absolute bottom-[20%] flex flex-wrap gap-3 md:gap-5 w-full justify-center px-14 md:px-24 font-game-sub">
                 {isHost ? (
                   <>
-                    <button className="bg-[#78716c] border-[3px] border-[#44403c] text-white font-bold py-2 md:py-2.5 px-5 md:px-7 text-sm md:text-base rounded-full hover:bg-[#57534e] active:scale-95 transition-all shadow-[0_4px_0_#44403c] uppercase tracking-wider cursor-pointer" onClick={returnToStageSelect}>Stage Select</button>
-                    <button className="bg-[#ea580c] border-[3px] border-[#c2410c] text-white font-bold py-2 md:py-2.5 px-6 md:px-10 text-sm md:text-base rounded-full hover:bg-[#c2410c] active:scale-95 transition-all shadow-[0_4px_0_#9a3412] uppercase tracking-wider cursor-pointer" onClick={resetGameToNewStart}>Retry</button>
+                    <button className="bg-[#78716c] border-b-[4px] border-r-[4px] border-t-2 border-l-2 border-[#292524] text-white font-bold py-2 md:py-2.5 px-5 md:px-7 text-sm md:text-base rounded-2xl hover:bg-[#57534e] active:translate-y-[3px] active:border-b-0 active:border-r-0 transition-all shadow-[0_4px_0_#1c1917] uppercase tracking-wider cursor-pointer" onClick={returnToStageSelect}>Stage Select</button>
+                    <button className="bg-[#ea580c] border-b-[4px] border-r-[4px] border-t-2 border-l-2 border-[#9a3412] text-white font-bold py-2 md:py-2.5 px-6 md:px-10 text-sm md:text-base rounded-2xl hover:bg-[#c2410c] active:translate-y-[3px] active:border-b-0 active:border-r-0 transition-all shadow-[0_4px_0_#431407] uppercase tracking-wider cursor-pointer" onClick={resetGameToNewStart}>Retry</button>
                   </>
                 ) : (
                   <>
-                    <div className="bg-[#dc2626]/50 border-[3px] border-[#991b1b] text-white font-bold py-2 md:py-2.5 px-5 md:px-8 text-sm md:text-base rounded-full shadow-md flex items-center font-game-sub uppercase tracking-wider">Awaiting Host...</div>
-                    <button className="bg-[#78716c] border-[3px] border-[#44403c] text-white font-bold py-2 md:py-2.5 px-5 md:px-7 text-sm md:text-base rounded-full hover:bg-[#57534e] active:scale-95 transition-all shadow-[0_4px_0_#44403c] uppercase tracking-wider cursor-pointer" onClick={leaveRoom}>Leave Room</button>
+                    <div className="bg-[#dc2626]/50 border-2 border-[#991b1b] text-white font-bold py-2 md:py-2.5 px-5 md:px-8 text-sm md:text-base rounded-2xl shadow-md flex items-center font-game-sub uppercase tracking-wider">Awaiting Host...</div>
+                    <button className="bg-[#78716c] border-b-[4px] border-r-[4px] border-t-2 border-l-2 border-[#292524] text-white font-bold py-2 md:py-2.5 px-5 md:px-7 text-sm md:text-base rounded-2xl hover:bg-[#57534e] active:translate-y-[3px] active:border-b-0 active:border-r-0 transition-all shadow-[0_4px_0_#1c1917] uppercase tracking-wider cursor-pointer" onClick={() => setShowLeaveRoomConfirm(true)}>Leave Room</button>
                   </>
                 )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ─── PARTNER RECONNECTING OVERLAY (F5 GRACE WINDOW) ─── */}
+      {partnerReconnecting && !isWin && !isLose && (
+        <div className="fixed inset-0 z-[135] bg-black/65 backdrop-blur-xs flex items-center justify-center p-4 font-game-body">
+          <div className="bg-[#3d1f0f] border-[5px] border-[#1a0b05] rounded-2xl p-2 shadow-2xl max-w-md w-full animate-in fade-in zoom-in-95">
+            <div className="bg-[#fef3c7] border-[3px] border-[#5c2e16] rounded-xl p-6 text-center space-y-3">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-200 border border-amber-700 text-amber-950 font-game-sub text-xs font-bold uppercase tracking-wider">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-600 animate-ping" />
+                Timer Paused
+              </div>
+              <h3 className="text-lg sm:text-xl font-bungee text-[#4a2408] uppercase">
+                Partner Reconnecting...
+              </h3>
+              <p className="text-sm text-[#5c2e0b] font-medium">
+                <strong>{partnerReconnecting.username}</strong> lost connection or refreshed. Waiting up to {partnerReconnecting.timeoutSec}s to restore the match...
+              </p>
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowLeaveRoomConfirm(true)}
+                  className="w-full py-2.5 bg-[#991b1b] hover:bg-[#b91c1c] text-white font-game-sub font-bold rounded-xl border-b-[4px] border-r-[4px] border-t-2 border-l-2 border-[#450a0a] shadow-[0_4px_0_#2a0606] active:translate-y-[2px] active:border-b-0 active:border-r-0 active:shadow-none transition-all text-sm uppercase tracking-wider cursor-pointer"
+                >
+                  Leave Room
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ─── LEAVE ROOM CONFIRMATION MODAL (VICTORY / DEFEAT / RECONNECTING) ─── */}
+      {showLeaveRoomConfirm && (
+        <div className="fixed inset-0 bg-black/80 z-[140] flex items-center justify-center backdrop-blur-sm p-4 font-game-body">
+          <div className="bg-[#3d1f0f] border-[6px] border-[#1a0b05] rounded-2xl p-2 shadow-[0_15px_0_rgba(0,0,0,0.8),0_25px_50px_rgba(0,0,0,0.9)] max-w-md w-full mx-auto animate-in fade-in zoom-in duration-200">
+            <div className="bg-[#fef3c7] border-[4px] border-[#5c2e16] rounded-xl p-6 sm:p-8 flex flex-col items-center gap-5 text-center">
+              <h3 className="text-lg sm:text-xl text-red-800 font-bold font-bungee uppercase tracking-wide">
+                Leave Room?
+              </h3>
+              <p className="text-sm sm:text-base text-[#5c2e0b] font-medium leading-relaxed">
+                Are you sure you want to leave this room? This will disconnect you and end the session for your partner.
+              </p>
+              <div className="grid grid-cols-2 gap-3 sm:gap-4 w-full items-stretch font-game-sub">
+                <button
+                  type="button"
+                  onClick={() => setShowLeaveRoomConfirm(false)}
+                  className="w-full min-h-[46px] px-3 py-2.5 bg-[#78716c] hover:bg-[#57534e] text-white font-bold rounded-xl border-b-[4px] border-r-[4px] border-t-2 border-l-2 border-[#292524] shadow-[0_4px_0_#1c1917] active:translate-y-[2px] active:border-b-0 active:border-r-0 active:shadow-none transition-all text-sm uppercase tracking-wider cursor-pointer flex items-center justify-center whitespace-nowrap"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowLeaveRoomConfirm(false);
+                    leaveRoom();
+                  }}
+                  className="w-full min-h-[46px] px-3 py-2.5 bg-[#991b1b] hover:bg-[#b91c1c] text-white font-bold rounded-xl border-b-[4px] border-r-[4px] border-t-2 border-l-2 border-[#450a0a] shadow-[0_4px_0_#2a0606] active:translate-y-[2px] active:border-b-0 active:border-r-0 active:shadow-none transition-all text-sm uppercase tracking-wider cursor-pointer flex items-center justify-center whitespace-nowrap"
+                >
+                  Leave
+                </button>
               </div>
             </div>
           </div>

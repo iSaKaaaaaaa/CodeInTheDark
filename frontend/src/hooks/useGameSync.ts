@@ -2,11 +2,13 @@ import { useEffect, useRef } from "react";
 import * as Blockly from "blockly";
 import { Socket } from "socket.io-client";
 import { SWAP_TIME } from "../constants/game";
+import type { Role, SyncGameStatePayload } from "../types/game";
 
 interface UseGameSyncOptions {
   socket: Socket | null;
-  role: "driver" | "navigator" | null;
-  setRole: (role: "driver" | "navigator") => void;
+  role: Role | null;
+  isHost: boolean;
+  setRole: (role: Role) => void;
   workspaceRef: React.MutableRefObject<Blockly.WorkspaceSvg | null>;
   availableQuotaRef: React.MutableRefObject<number>;
   swapTime?: number;
@@ -35,6 +37,7 @@ interface UseGameSyncOptions {
 export function useGameSync({
   socket,
   role,
+  isHost,
   setRole,
   workspaceRef,
   availableQuotaRef,
@@ -54,13 +57,19 @@ export function useGameSync({
   setPanelKey,
 }: UseGameSyncOptions) {
   const roleRef = useRef(role);
-  roleRef.current = role;
+  const isHostRef = useRef(isHost);
+  useEffect(() => {
+    roleRef.current = role;
+  }, [role]);
+  useEffect(() => {
+    isHostRef.current = isHost;
+  }, [isHost]);
 
   // ดักจับข้อมูลซิงก์สถานะเกมและบล็อกคำสั่งจาก Socket.IO
   useEffect(() => {
     if (!socket) return;
 
-    const onSync = (state: any) => {
+    const onSync = (state: SyncGameStatePayload) => {
       // Driver จะไม่รับสถานะปกติเพื่อป้องกันการเขียนทับ ยกเว้นกรณีรีเซ็ตเกม
       if (roleRef.current === "driver" && !state.reset) return;
 
@@ -84,6 +93,14 @@ export function useGameSync({
         setIsLose(false);
         setLoseReason(null);
         setExecutionError(null);
+        if (state.hostInitialRole) {
+          const resetRole: Role = isHostRef.current
+            ? state.hostInitialRole
+            : state.hostInitialRole === "driver"
+              ? "navigator"
+              : "driver";
+          setRole(resetRole);
+        }
         setPanelKey((prev) => prev + 1);
       }
     };
@@ -143,6 +160,7 @@ export function useGameSync({
     setShowSwapAlert,
     setExecutionError,
     setPanelKey,
+    setRole,
   ]);
 
   // จัดการเมื่อได้รับสัญญาณสลับบทบาท (Role Swap Receiver)

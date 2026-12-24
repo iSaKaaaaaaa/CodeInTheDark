@@ -69,20 +69,20 @@ export default function StagePrepModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 font-game-body"
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex justify-center overflow-y-auto p-3 sm:p-4 font-game-body"
       onClick={() => {
         if (isHost) closeStagePrep();
       }}
     >
       <div
-        className="relative w-[min(96vw,1040px)] mx-auto animate-in fade-in zoom-in-95 duration-150"
+        className="relative w-[min(96vw,1000px)] my-auto mx-auto animate-in fade-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="absolute -inset-3 bg-[#f59e0b]/15 rounded-3xl blur-2xl pointer-events-none" />
 
         {/* Wooden dowel — top */}
         <div
-          className="relative z-10 mx-3 h-6 sm:h-7 rounded-t-md"
+          className="relative z-10 mx-3 h-5 sm:h-6 2xl:h-7 rounded-t-md"
           style={{
             background: 'linear-gradient(180deg, #8B5E3C 0%, #6B3F1F 40%, #5C2E18 100%)',
             borderTop: '2.5px solid #A97B50',
@@ -104,7 +104,7 @@ export default function StagePrepModal() {
 
         {/* Parchment body */}
         <div
-          className="relative z-10 mx-1.5 px-6 sm:px-10 py-6 sm:py-8"
+          className="relative z-10 mx-1.5 px-5 sm:px-8 2xl:px-10 py-4 sm:py-5 2xl:py-7"
           style={{
             background: 'linear-gradient(170deg, #F5E6C8 0%, #EDD9A3 30%, #E8D08E 60%, #DBBF78 100%)',
             borderLeft: '4px solid #B8944F',
@@ -125,21 +125,21 @@ export default function StagePrepModal() {
             </button>
           )}
 
-          <div className="flex flex-col gap-5">
+          <div className="flex flex-col gap-3.5 2xl:gap-5">
             {/* Stage Header */}
-            <div className="flex flex-col items-center text-center gap-1.5 px-4">
+            <div className="flex flex-col items-center text-center gap-1 px-4">
               <div className="flex items-center gap-2.5 justify-center">
-                <span className="px-3 py-1 rounded-md bg-[#5c2e0b] text-[#fde68a] text-xs sm:text-sm font-game-sub font-bold uppercase tracking-wider shadow-sm">
+                <span className="px-3 py-0.5 sm:py-1 rounded-md bg-[#5c2e0b] text-[#fde68a] text-xs sm:text-sm font-game-sub font-bold uppercase tracking-wider shadow-sm">
                   STAGE {stage.id}
                 </span>
                 {stage.isTutorial && (
-                  <span className="px-3 py-1 rounded-md bg-[#047857] text-white text-xs sm:text-sm font-game-sub font-bold uppercase tracking-wider shadow-sm">
+                  <span className="px-3 py-0.5 sm:py-1 rounded-md bg-[#047857] text-white text-xs sm:text-sm font-game-sub font-bold uppercase tracking-wider shadow-sm">
                     TUTORIAL
                   </span>
                 )}
               </div>
               <h3
-                className="text-2xl sm:text-3xl md:text-4xl font-bungee text-[#4a2408] uppercase tracking-wide mt-0.5"
+                className="text-xl sm:text-2xl 2xl:text-4xl font-bungee text-[#4a2408] uppercase tracking-wide mt-0.5"
                 style={{ textShadow: '1px 1px 0 rgba(255,255,255,0.45)' }}
               >
                 {stage.name}
@@ -274,21 +274,28 @@ export default function StagePrepModal() {
 
                   {/* Host Card */}
                   <div
-                    className="w-full flex items-center justify-between gap-3 px-4 py-3.5 rounded-2xl border-2 border-[#5c2e0b]/45 shadow-sm"
+                    className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 2xl:py-3.5 rounded-2xl border-2 border-[#5c2e0b]/45 shadow-sm"
                     style={{
                       background:
                         'linear-gradient(135deg, rgba(248,228,190,0.95) 0%, rgba(228,200,150,0.95) 100%)',
                     }}
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-12 h-12 rounded-xl bg-[#b45309] border-2 border-[#5c2e0b] flex items-center justify-center text-white text-xl font-bold font-pixel shrink-0">
+                      <div className="w-10 h-10 2xl:w-12 2xl:h-12 rounded-xl bg-[#b45309] border-2 border-[#5c2e0b] flex items-center justify-center text-white text-lg 2xl:text-xl font-bold font-pixel shrink-0">
                         {hostName.charAt(0).toUpperCase()}
                       </div>
                       <div className="flex flex-col items-start min-w-0">
-                        <span className="text-2xl sm:text-[28px] font-bold text-[#382503] uppercase tracking-wider font-pixel leading-none truncate max-w-[185px] sm:max-w-[240px]">
-                          {hostName}
-                        </span>
-                        <span className="text-xs text-[#7c532b] font-game-sub font-semibold uppercase tracking-wide mt-1">
+                        <div className="flex items-center gap-1.5 max-w-full">
+                          <span className="text-xl 2xl:text-[26px] font-bold text-[#382503] uppercase tracking-wider font-pixel leading-none truncate max-w-[165px] sm:max-w-[215px]">
+                            {hostName}
+                          </span>
+                          {hostName === username && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#5c2e0b]/15 text-[#5c2e0b] font-game-sub text-[10px] font-bold uppercase shrink-0">
+                              YOU
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-xs text-[#7c532b] font-game-sub font-semibold uppercase tracking-wide mt-0.5">
                           Room Host
                         </span>
                       </div>
@@ -296,7 +303,7 @@ export default function StagePrepModal() {
 
                     <div className="shrink-0 flex flex-col items-end">
                       <span
-                        className={`px-3.5 py-1.5 rounded-lg border-2 text-[#fffbeb] font-bungee text-xs sm:text-sm uppercase tracking-wider whitespace-nowrap shadow-sm ${
+                        className={`px-3 py-1 2xl:px-3.5 2xl:py-1.5 rounded-lg border-2 text-[#fffbeb] font-bungee text-xs sm:text-sm uppercase tracking-wider whitespace-nowrap shadow-sm ${
                           hostRole === 'driver'
                             ? 'bg-[#c2410c] border-[#7c2d12]'
                             : 'bg-[#0369a1] border-[#082f49]'
@@ -304,7 +311,7 @@ export default function StagePrepModal() {
                       >
                         {hostRole === 'driver' ? 'DRIVER' : 'NAVIGATOR'}
                       </span>
-                      <span className="text-[11px] text-[#7c532b] font-game-sub font-bold mt-1 whitespace-nowrap">
+                      <span className="text-[11px] text-[#7c532b] font-game-sub font-bold mt-0.5 whitespace-nowrap">
                         {hostRole === 'driver' ? 'Code & Goal Vision' : 'Maze Wall Vision'}
                       </span>
                     </div>
@@ -312,21 +319,28 @@ export default function StagePrepModal() {
 
                   {/* Partner Card */}
                   <div
-                    className="w-full flex items-center justify-between gap-3 px-4 py-3.5 rounded-2xl border-2 border-[#5c2e0b]/45 shadow-sm"
+                    className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 2xl:py-3.5 rounded-2xl border-2 border-[#5c2e0b]/45 shadow-sm"
                     style={{
                       background:
                         'linear-gradient(135deg, rgba(248,228,190,0.95) 0%, rgba(228,200,150,0.95) 100%)',
                     }}
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-12 h-12 rounded-xl bg-[#2B6CB0] border-2 border-[#1A365D] flex items-center justify-center text-white text-xl font-bold font-pixel shrink-0">
+                      <div className="w-10 h-10 2xl:w-12 2xl:h-12 rounded-xl bg-[#2B6CB0] border-2 border-[#1A365D] flex items-center justify-center text-white text-lg 2xl:text-xl font-bold font-pixel shrink-0">
                         {partnerName.charAt(0).toUpperCase()}
                       </div>
                       <div className="flex flex-col items-start min-w-0">
-                        <span className="text-2xl sm:text-[28px] font-bold text-[#382503] uppercase tracking-wider font-pixel leading-none truncate max-w-[185px] sm:max-w-[240px]">
-                          {partnerName}
-                        </span>
-                        <span className="text-xs text-[#2B6CB0] font-game-sub font-semibold uppercase tracking-wide mt-1">
+                        <div className="flex items-center gap-1.5 max-w-full">
+                          <span className="text-xl 2xl:text-[26px] font-bold text-[#382503] uppercase tracking-wider font-pixel leading-none truncate max-w-[165px] sm:max-w-[215px]">
+                            {partnerName}
+                          </span>
+                          {partnerName === username && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#2B6CB0]/15 text-[#1A365D] font-game-sub text-[10px] font-bold uppercase shrink-0">
+                              YOU
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-xs text-[#2B6CB0] font-game-sub font-semibold uppercase tracking-wide mt-0.5">
                           Partner
                         </span>
                       </div>
@@ -334,7 +348,7 @@ export default function StagePrepModal() {
 
                     <div className="shrink-0 flex flex-col items-end">
                       <span
-                        className={`px-3.5 py-1.5 rounded-lg border-2 text-[#fffbeb] font-bungee text-xs sm:text-sm uppercase tracking-wider whitespace-nowrap shadow-sm ${
+                        className={`px-3 py-1 2xl:px-3.5 2xl:py-1.5 rounded-lg border-2 text-[#fffbeb] font-bungee text-xs sm:text-sm uppercase tracking-wider whitespace-nowrap shadow-sm ${
                           partnerRole === 'driver'
                             ? 'bg-[#c2410c] border-[#7c2d12]'
                             : 'bg-[#0369a1] border-[#082f49]'
@@ -342,7 +356,7 @@ export default function StagePrepModal() {
                       >
                         {partnerRole === 'driver' ? 'DRIVER' : 'NAVIGATOR'}
                       </span>
-                      <span className="text-[11px] text-[#7c532b] font-game-sub font-bold mt-1 whitespace-nowrap">
+                      <span className="text-[11px] text-[#7c532b] font-game-sub font-bold mt-0.5 whitespace-nowrap">
                         {partnerRole === 'driver' ? 'Code & Goal Vision' : 'Maze Wall Vision'}
                       </span>
                     </div>
@@ -350,80 +364,82 @@ export default function StagePrepModal() {
                 </div>
               </div>
 
-              {/* RIGHT COLUMN: Compact Pre-Stage Team Chat */}
-              <div className="bg-[#2a170b]/95 border-2 border-[#5c2e0b] rounded-2xl p-4 flex flex-col justify-between min-h-[250px] max-h-[320px] md:max-h-[355px] shadow-inner">
-                <div className="flex items-center justify-between pb-2 mb-2 border-b border-[#8B5E3C]/40 shrink-0">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-                    <span className="text-xs sm:text-sm font-game-sub font-bold uppercase tracking-wider text-[#fde68a]">
-                      Team Chat
+              {/* RIGHT COLUMN: Compact Pre-Stage Team Chat (aligned flush top-to-bottom with Left Column on md+) */}
+              <div className="relative min-h-[240px]">
+                <div className="md:absolute md:inset-0 h-full max-h-[270px] md:max-h-none bg-[#2a170b]/95 border-2 border-[#5c2e0b] rounded-2xl p-3.5 2xl:p-4 flex flex-col justify-between shadow-inner">
+                  <div className="flex items-center justify-between pb-2 mb-2 border-b border-[#8B5E3C]/40 shrink-0">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+                      <span className="text-xs sm:text-sm font-game-sub font-bold uppercase tracking-wider text-[#fde68a]">
+                        Team Chat
+                      </span>
+                    </div>
+                    <span className="text-[11px] sm:text-xs font-game-sub text-[#d6b88d]">
+                      Plan roles before start
                     </span>
                   </div>
-                  <span className="text-[11px] sm:text-xs font-game-sub text-[#d6b88d]">
-                    Plan roles before start
-                  </span>
-                </div>
 
-                {/* Messages List */}
-                <div
-                  className="flex-1 overflow-y-auto space-y-2 pr-1 min-h-0"
-                  style={{ scrollbarWidth: 'thin', scrollbarColor: '#8B5E3C transparent' }}
-                >
-                  {prepChatMessages.length === 0 ? (
-                    <div className="h-full flex items-center justify-center text-center px-4 text-xs sm:text-sm text-[#b89b74] italic">
-                      Discuss who starts as Driver or Navigator here...
-                    </div>
-                  ) : (
-                    prepChatMessages.map((m, idx) => {
-                      const isMe = m.sender === username;
-                      return (
-                        <div
-                          key={`${m.timestamp}-${idx}`}
-                          className={`px-3 py-2 rounded-xl text-xs sm:text-sm break-words border ${
-                            isMe
-                              ? 'bg-[#3d2310] border-[#b45309]/60 text-[#fffbeb] ml-3'
-                              : 'bg-[#192838] border-sky-600/45 text-sky-100 mr-3'
-                          }`}
-                        >
-                          <span
-                            className={`font-game-sub font-bold uppercase text-[10px] sm:text-[11px] block ${
-                              isMe ? 'text-amber-300' : 'text-sky-300'
+                  {/* Messages List */}
+                  <div
+                    className="flex-1 overflow-y-auto space-y-2 pr-1 min-h-0"
+                    style={{ scrollbarWidth: 'thin', scrollbarColor: '#8B5E3C transparent' }}
+                  >
+                    {prepChatMessages.length === 0 ? (
+                      <div className="h-full flex items-center justify-center text-center px-4 text-xs sm:text-sm text-[#b89b74] italic">
+                        Discuss who starts as Driver or Navigator here...
+                      </div>
+                    ) : (
+                      prepChatMessages.map((m, idx) => {
+                        const isMe = m.sender === username;
+                        return (
+                          <div
+                            key={`${m.timestamp}-${idx}`}
+                            className={`px-3 py-2 rounded-xl text-xs sm:text-sm break-words border ${
+                              isMe
+                                ? 'bg-[#3d2310] border-[#b45309]/60 text-[#fffbeb] ml-3'
+                                : 'bg-[#192838] border-sky-600/45 text-sky-100 mr-3'
                             }`}
                           >
-                            {m.sender}
-                          </span>
-                          <span className="leading-snug">{m.text}</span>
-                        </div>
-                      );
-                    })
-                  )}
-                  <div ref={chatEndRef} />
-                </div>
+                            <span
+                              className={`font-game-sub font-bold uppercase text-[10px] sm:text-[11px] block ${
+                                isMe ? 'text-amber-300' : 'text-sky-300'
+                              }`}
+                            >
+                              {m.sender}
+                            </span>
+                            <span className="leading-snug">{m.text}</span>
+                          </div>
+                        );
+                      })
+                    )}
+                    <div ref={chatEndRef} />
+                  </div>
 
-                {/* Chat Input */}
-                <div className="mt-2.5 pt-2 border-t border-[#8B5E3C]/35 flex items-center gap-2 shrink-0">
-                  <input
-                    type="text"
-                    maxLength={200}
-                    value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleSendChat();
-                      }
-                    }}
-                    placeholder="Message teammate..."
-                    className="flex-1 min-w-0 bg-[#170c05] border border-[#7A4E2D] focus:border-amber-400 rounded-xl px-3 py-2 text-xs sm:text-sm text-[#fffbeb] placeholder:text-[#9c7e5a] outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleSendChat}
-                    disabled={!chatInput.trim()}
-                    className="px-4 py-2 rounded-xl bg-[#b45309] hover:bg-[#d97706] disabled:bg-[#5c4330] disabled:opacity-50 text-[#fffbeb] text-xs sm:text-sm font-game-sub font-bold uppercase border border-[#382503] cursor-pointer disabled:cursor-not-allowed shrink-0"
-                  >
-                    Send
-                  </button>
+                  {/* Chat Input */}
+                  <div className="mt-2.5 pt-2 border-t border-[#8B5E3C]/35 flex items-center gap-2 shrink-0">
+                    <input
+                      type="text"
+                      maxLength={200}
+                      value={chatInput}
+                      onChange={(e) => setChatInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleSendChat();
+                        }
+                      }}
+                      placeholder="Message teammate..."
+                      className="flex-1 min-w-0 bg-[#170c05] border border-[#7A4E2D] focus:border-amber-400 rounded-xl px-3 py-2 text-xs sm:text-sm text-[#fffbeb] placeholder:text-[#9c7e5a] outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSendChat}
+                      disabled={!chatInput.trim()}
+                      className="px-4 py-2 rounded-xl bg-[#b45309] hover:bg-[#d97706] disabled:bg-[#5c4330] disabled:opacity-50 text-[#fffbeb] text-xs sm:text-sm font-game-sub font-bold uppercase border border-[#382503] cursor-pointer disabled:cursor-not-allowed shrink-0"
+                    >
+                      Send
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -496,7 +512,7 @@ export default function StagePrepModal() {
 
         {/* Wooden dowel — bottom */}
         <div
-          className="relative z-10 mx-3 h-6 sm:h-7 rounded-b-md"
+          className="relative z-10 mx-3 h-5 sm:h-6 2xl:h-7 rounded-b-md"
           style={{
             background: 'linear-gradient(0deg, #8B5E3C 0%, #6B3F1F 40%, #5C2E18 100%)',
             borderBottom: '2.5px solid #4A2510',

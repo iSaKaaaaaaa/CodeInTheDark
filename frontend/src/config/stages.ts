@@ -79,7 +79,7 @@ export const STAGES: StageConfig[] = [
     numTraps: 0,
     numRocks: 0,
     numSpikes: 0,
-    maxBlocks: 38,
+    maxBlocks: 40,
     dungeonTime: 300,
     defaultSwapTime: 120,
     fogRadius: 5,
@@ -103,7 +103,7 @@ export const STAGES: StageConfig[] = [
     numTraps: 2,
     numRocks: 2,
     numSpikes: 2,
-    maxBlocks: 50,
+    maxBlocks: 55,
     dungeonTime: 300,
     defaultSwapTime: 120,
     fogRadius: 5,
@@ -125,7 +125,7 @@ export const STAGES: StageConfig[] = [
     numTraps: 3,
     numRocks: 3,
     numSpikes: 3,
-    maxBlocks: 48,
+    maxBlocks: 50,
     dungeonTime: 300,
     defaultSwapTime: 120,
     fogRadius: 5,
@@ -147,7 +147,7 @@ export const STAGES: StageConfig[] = [
     numTraps: 4,
     numRocks: 4,
     numSpikes: 4,
-    maxBlocks: 45,
+    maxBlocks: 50,
     dungeonTime: 300,
     defaultSwapTime: 120,
     fogRadius: 5,
@@ -171,7 +171,7 @@ export const STAGES: StageConfig[] = [
     numTraps: 4,
     numRocks: 4,
     numSpikes: 4,
-    maxBlocks: 44,
+    maxBlocks: 50,
     dungeonTime: 300,
     defaultSwapTime: 120,
     fogRadius: 4,
@@ -193,7 +193,7 @@ export const STAGES: StageConfig[] = [
     numTraps: 4,
     numRocks: 5,
     numSpikes: 4,
-    maxBlocks: 42,
+    maxBlocks: 50,
     dungeonTime: 300,
     defaultSwapTime: 120,
     fogRadius: 4,
@@ -261,7 +261,7 @@ export const STAGES: StageConfig[] = [
     numTraps: 5,
     numRocks: 5,
     numSpikes: 5,
-    maxBlocks: 38,
+    maxBlocks: 40,
     dungeonTime: 270,
     defaultSwapTime: 120,
     fogRadius: 4,
@@ -283,7 +283,7 @@ export const STAGES: StageConfig[] = [
     numTraps: 6,
     numRocks: 5,
     numSpikes: 5,
-    maxBlocks: 36,
+    maxBlocks: 40,
     dungeonTime: 270,
     defaultSwapTime: 120,
     fogRadius: 4,
@@ -307,7 +307,7 @@ export const STAGES: StageConfig[] = [
     numTraps: 6,
     numRocks: 5,
     numSpikes: 5,
-    maxBlocks: 36,
+    maxBlocks: 40,
     dungeonTime: 240,
     defaultSwapTime: 90,
     fogRadius: 3,
@@ -329,7 +329,7 @@ export const STAGES: StageConfig[] = [
     numTraps: 6,
     numRocks: 6,
     numSpikes: 5,
-    maxBlocks: 35,
+    maxBlocks: 40,
     dungeonTime: 240,
     defaultSwapTime: 90,
     fogRadius: 3,
@@ -351,7 +351,7 @@ export const STAGES: StageConfig[] = [
     numTraps: 6,
     numRocks: 6,
     numSpikes: 6,
-    maxBlocks: 34,
+    maxBlocks: 40,
     dungeonTime: 240,
     defaultSwapTime: 90,
     fogRadius: 3,
@@ -373,7 +373,7 @@ export const STAGES: StageConfig[] = [
     numTraps: 7,
     numRocks: 6,
     numSpikes: 6,
-    maxBlocks: 32,
+    maxBlocks: 40,
     dungeonTime: 240,
     defaultSwapTime: 90,
     fogRadius: 3,
@@ -397,7 +397,7 @@ export const STAGES: StageConfig[] = [
     numTraps: 7,
     numRocks: 7,
     numSpikes: 7,
-    maxBlocks: 30,
+    maxBlocks: 40,
     dungeonTime: 240,
     defaultSwapTime: 90,
     fogRadius: 3,
@@ -407,7 +407,7 @@ export const STAGES: StageConfig[] = [
   },
 ];
 
-export interface PinCoord {
+interface PinCoord {
   x: number;
   y: number;
 }
@@ -415,8 +415,6 @@ export interface PinCoord {
 export interface PartInfo {
   part: number;
   title: string;
-  badge: string;
-  subtitle: string;
   pins: Record<string, PinCoord>;
 }
 
@@ -425,65 +423,53 @@ export const PART_INFO: Record<number, PartInfo> = {
   1: {
     part: 1,
     title: 'Awakening in the Tomb',
-    badge: '9×9',
-    subtitle: 'Learn the ropes — No traps',
     pins: {
-      '1-1': { x: 42, y: 80 },
-      '1-2': { x: 53, y: 59 },
+      '1-1': { x: 43, y: 72 },
+      '1-2': { x: 52, y: 62 },
     },
   },
   2: {
     part: 2,
     title: 'Trap & Shortcut Trials',
-    badge: '13×13',
-    subtitle: 'Braid loops, spikes, rocks & traps',
     pins: {
-      '2-1': { x: 38, y: 83 },
-      '2-2': { x: 56, y: 69 },
-      '2-3': { x: 50, y: 56 },
+      '2-1': { x: 40, y: 72 },
+      '2-2': { x: 56, y: 66 },
+      '2-3': { x: 49, y: 61 },
     },
   },
   3: {
     part: 3,
     title: 'Shadow Gallery',
-    badge: '13×13',
-    subtitle: 'Deeper fog & hidden relics',
     pins: {
-      '3-1': { x: 38, y: 83 },
-      '3-2': { x: 56, y: 69 },
-      '3-3': { x: 50, y: 56 },
+      '3-1': { x: 40, y: 72 },
+      '3-2': { x: 56, y: 66 },
+      '3-3': { x: 49, y: 61 },
     },
   },
   4: {
     part: 4,
     title: 'Cursed Catacombs',
-    badge: '13×13',
-    subtitle: 'Tomb guardians & danger zones',
     pins: {
-      '4-1': { x: 38, y: 83 },
-      '4-2': { x: 56, y: 69 },
-      '4-3': { x: 50, y: 56 },
+      '4-1': { x: 40, y: 72 },
+      '4-2': { x: 56, y: 66 },
+      '4-3': { x: 49, y: 61 },
     },
   },
   5: {
     part: 5,
     title: 'Abyssal Vault',
-    badge: '13×13',
-    subtitle: 'Ancient loops & conditions',
     pins: {
-      '5-1': { x: 36, y: 85 },
-      '5-2': { x: 56, y: 74 },
-      '5-3': { x: 45, y: 64 },
-      '5-4': { x: 50, y: 55 },
+      '5-1': { x: 39, y: 73 },
+      '5-2': { x: 56, y: 69 },
+      '5-3': { x: 44, y: 65 },
+      '5-4': { x: 51, y: 60 },
     },
   },
   6: {
     part: 6,
     title: 'Heart of the Labyrinth',
-    badge: '13×13 BOSS',
-    subtitle: 'Final Trial',
     pins: {
-      '6-1': { x: 50, y: 66 },
+      '6-1': { x: 50, y: 65 },
     },
   },
 };

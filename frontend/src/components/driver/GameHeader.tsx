@@ -8,7 +8,6 @@ interface GameHeaderProps {
   swapTime?: string;
   swapProgress?: number;
   swapTimeLeft?: number;
-  blocksLeft?: number;
   stageId?: string;
 }
 
@@ -27,7 +26,6 @@ export default function GameHeader({
   swapTime = "02:00",
   swapProgress = 100,
   swapTimeLeft,
-  blocksLeft,
   stageId,
 }: GameHeaderProps) {
   const isDriver = role.toUpperCase().includes("DRIVER");
@@ -79,20 +77,7 @@ export default function GameHeader({
             {role}
           </h1>
 
-          <div className="mt-1 flex items-center gap-1.5 sm:gap-2 flex-wrap">
-            <span
-              className={`px-1.5 py-0.5 rounded-md font-game-sub font-bold uppercase border leading-none ${
-                isDriver
-                  ? "bg-amber-500/20 text-amber-200 border-amber-400/70"
-                  : "bg-sky-500/20 text-sky-200 border-sky-400/70"
-              }`}
-              style={{
-                fontSize: "clamp(9.5px, min(0.8vw, 1.4vh), 13px)",
-                textShadow: "1px 1px 0 #000",
-              }}
-            >
-              {isDriver ? "DRIVER" : "NAVIGATOR"}
-            </span>
+          <div className="mt-1 flex items-center gap-1.5 flex-wrap">
             <span
               className="font-game-body font-medium text-gray-200/95 leading-tight"
               style={{
@@ -162,9 +147,9 @@ export default function GameHeader({
       </div>
 
       {/* ─── กลุ่มฝั่งขวา (ตรงความกว้างคอลัมน์ TOOLBOX | WORKSPACE เป๊ะ): STAGE BADGE, STAGE TIME และปุ่มเมนูระบบ ─── */}
-      <div className="w-full md:col-span-1 flex items-stretch justify-between gap-2 min-w-0">
+      <div className="w-full md:col-span-1 flex items-stretch justify-between gap-1.5 lg:gap-2 min-w-0">
         {stageId && (
-          <div className="flex-1 min-w-[68px] bg-[#140b06]/95 border-2 border-[#8B5E3C]/80 rounded-2xl px-2.5 py-1.5 shadow-xl backdrop-blur-md flex flex-col items-center justify-center">
+          <div className="flex-1 min-w-[56px] bg-[#140b06]/95 border-2 border-[#8B5E3C]/80 rounded-2xl px-2 py-1.5 shadow-xl backdrop-blur-md flex flex-col items-center justify-center">
             <span
               style={{ fontSize: "clamp(10px, min(0.85vw, 1.5vh), 14px)" }}
               className="text-[#fde68a]/90 font-bold font-game-sub uppercase tracking-wider leading-none mb-1 whitespace-nowrap"
@@ -174,7 +159,7 @@ export default function GameHeader({
             <span
               className="text-amber-300 font-pixel font-bold tracking-wider leading-none whitespace-nowrap"
               style={{
-                fontSize: "clamp(20px, min(2.1vw, 3.6vh), 34px)",
+                fontSize: "clamp(18px, min(2.1vw, 3.6vh), 34px)",
                 textShadow: "2px 2px 0px #451a03, 3px 3px 0px #000",
               }}
             >
@@ -183,26 +168,11 @@ export default function GameHeader({
           </div>
         )}
 
-        {/* ตัวนับโควตาบล็อกที่เหลือ */}
-        {blocksLeft !== undefined && (
-          <div className="bg-[#140b06]/95 border-2 border-[#8B5E3C]/80 rounded-xl px-3 py-1.5 shadow-xl backdrop-blur-md flex flex-col items-center justify-center min-w-[72px]">
-            <span className="text-[#fde68a] text-xs font-bold font-game-sub uppercase tracking-wider leading-none mb-0.5">
-              BLOCKS LEFT
-            </span>
-            <span
-              className="text-white text-xl sm:text-2xl font-pixel font-bold leading-none"
-              style={{ textShadow: "1px 1px 0 #000" }}
-            >
-              {blocksLeft}
-            </span>
-          </div>
-        )}
-
         {/* กล่องเวลารวมดันเจี้ยน (เปลี่ยนสีตามความเร่งด่วน เขียว -> เหลือง -> ส้ม -> แดง) */}
         <div
           style={{
-            minWidth: "clamp(104px, 11vw, 190px)",
-            padding: "clamp(5px, 0.8vh, 9px) clamp(10px, 1.1vw, 20px)",
+            minWidth: "clamp(92px, 10.5vw, 190px)",
+            padding: "clamp(5px, 0.8vh, 9px) clamp(8px, 1.05vw, 20px)",
           }}
           className={`border-2 rounded-2xl backdrop-blur-md flex flex-col items-center justify-center transition-all duration-300 relative overflow-hidden ${
             isStageFinal || isStageCritical

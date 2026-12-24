@@ -14,6 +14,7 @@ interface ChatBoxProps {
   isTutorialActive?: boolean;
   mockMessage?: { sender: string; text: string } | null;
   resetSignal?: number;
+  initialMessages?: ChatMessage[];
 }
 
 /**
@@ -28,9 +29,10 @@ export default function ChatBox({
   isTutorialActive = false,
   mockMessage,
   resetSignal = 0,
+  initialMessages,
 }: ChatBoxProps) {
   const [inputValue, setInputValue] = useState("");
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => initialMessages || []);
   const { socket, username, role } = useSocketStore();
   const messagesEndRef = useRef<HTMLDivElement>(null);
 

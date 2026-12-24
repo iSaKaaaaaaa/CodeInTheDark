@@ -14,7 +14,7 @@ interface PublicRoom {
  * - แท็บที่ 2: PUBLIC ROOMS ดึงรายการห้องสาธารณะที่กำลังรอผู้เล่นคนที่ 2 พร้อมระบบรีเฟรชอัตโนมัติทุก 5 วินาที
  */
 export default function JoinRoomScreen() {
-  const { setScreen, joinRoom, joinError } = useSocketStore();
+  const { setScreen, joinRoom, joinError, setJoinError } = useSocketStore();
   const [inputCode, setInputCode] = useState('');
   const [tab, setTab] = useState<'code' | 'public'>('code');
   const [publicRooms, setPublicRooms] = useState<PublicRoom[]>([]);
@@ -131,7 +131,10 @@ export default function JoinRoomScreen() {
           {/* Back button */}
           <button
             className="absolute top-3 left-4 text-[#8B5E3C] hover:text-[#C4553A] active:translate-y-0.5 transition-all duration-75 text-2xl sm:text-3xl font-bold leading-none p-1 rounded-lg"
-            onClick={() => setScreen('select')}
+            onClick={() => {
+              setJoinError(null);
+              setScreen('select');
+            }}
             title="Back"
             style={{ textShadow: '1px 1px 0 rgba(0,0,0,0.15)' }}
           >
