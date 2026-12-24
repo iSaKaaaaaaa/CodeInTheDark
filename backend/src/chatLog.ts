@@ -13,6 +13,9 @@ const chatLogs = new Map<string, ChatLogEntry[]>();
 // จัดเก็บประวัติการรันบล็อกคำสั่งในหน่วยความจำชั่วคราว แยกตาม roomCode
 const runAttemptsMap = new Map<string, RunAttempt[]>();
 
+// จัดเก็บเวลาเริ่มต้นแมตช์ที่แท้จริงแยกตาม roomCode
+const matchStartedAtMap = new Map<string, string>();
+
 /** กำหนดค่าเริ่มต้นของระบบบันทึกข้อความและคำสั่งสำหรับห้องใหม่ */
 export function initChatLog(roomCode: string) {
   if (!chatLogs.has(roomCode)) {
@@ -21,6 +24,14 @@ export function initChatLog(roomCode: string) {
   if (!runAttemptsMap.has(roomCode)) {
     runAttemptsMap.set(roomCode, []);
   }
+  if (!matchStartedAtMap.has(roomCode)) {
+    matchStartedAtMap.set(roomCode, new Date().toISOString());
+  }
+}
+
+/** ดึงสำเนาประวัติข้อความแชตในห้อง (ใช้สำหรับ Rejoin คืนสภาพห้อง) */
+export function getChatHistory(roomCode: string): ChatLogEntry[] {
+  return [...(chatLogs.get(roomCode) || [])];
 }
 
 /** บันทึกประวัติการรันบล็อกคำสั่งของห้อง */
@@ -59,13 +70,17 @@ export async function saveChatLog(
   mapData?: GeneratedMap,
   orderedUsers?: UserInfo[]
 ): Promise<Map<string, { coins: number; clearedStages: string[] }> | null> {
-  const logs = chatLogs.get(roomCode) || [];
-  const attempts = runAttemptsMap.get(roomCode) || [];
+  const logs = [...(chatLogs.get(roomCode) || [])];
+  const attempts = [...(runAttemptsMap.get(roomCode) || [])];
+  const recordedStart = matchStartedAtMap.get(roomCode);
 
-  // บันทึกเฉพาะเมื่อมีผลการแข่งขันและ Seed แผนที่ที่ถูกต้อง
-  if (!gameMetrics || !mapData || !mapData.seed) {
-    chatLogs.delete(roomCode);
-    runAttemptsMap.delete(roomCode);
+  // ย้ายการล้างออกจาก finally มาทำก่อน await เพื่อไม่ให้ Transaction ที่จบช้าไปลบ Log ของแมตช์ถัดไปที่เริ่มเร็ว
+  chatLogs.delete(roomCode);
+  runAttemptsMap.delete(roomCode);
+  matchStartedAtMap.delete(roomCode);
+
+  // บันทึกเฉพาะเมื่อมีผลการแข่งขันและ Seed แผนที่ที่เป็นตัวเลขถูกต้อง (รองรับ seed === 0)
+  if (!gameMetrics || !mapData || typeof mapData.seed !== "number" || !Number.isFinite(mapData.seed)) {
     return null;
   }
 
@@ -138,7 +153,7 @@ export async function saveChatLog(
 
       const playerMessages = logs.filter((log) => log.sender !== "[SYSTEM]");
       const chatCharCount = playerMessages.reduce((sum, log) => sum + (log.text ? log.text.replace(/\s/g, "").length : 0), 0);
-      const startedAtStr = logs.length > 0 ? logs[0].timestamp : new Date().toISOString();
+      const startedAtStr = recordedStart || (logs.length > 0 ? logs[0].timestamp : new Date().toISOString());
 
       // 4. สร้างเอกสาร GameSession บันทึกสถิติรอบการเล่น
       const newSession = await GameSession.create([{
@@ -172,9 +187,9 @@ export async function saveChatLog(
         })),
       }], { session });
 
-      // 6. อัปเดตสถิติผู้เล่น มอบเหรียญรางวัล ด่านที่ผ่าน และบันทึกประวัติธุรกรรม
+      // 6. อัปเดตสถิติผู้เล่น มอบเหรียญรางวัล ด่านที่ผ่าน และบันทึกประวัติธุรกรรม (เฉพาะ Host และ Joiner ตัวจริง)
       const distinctUsers: IUser[] = [];
-      for (const candidate of [hostUser, joinerUser, ...users]) {
+      for (const candidate of [hostUser, joinerUser]) {
         if (!distinctUsers.some((u) => String(u._id) === String(candidate._id))) {
           distinctUsers.push(candidate);
         }
@@ -235,8 +250,6 @@ export async function saveChatLog(
     if (session) {
       await session.endSession();
     }
-    chatLogs.delete(roomCode);
-    runAttemptsMap.delete(roomCode);
   }
 }
 
@@ -244,12 +257,14 @@ export async function saveChatLog(
 export function deleteChatLog(roomCode: string) {
   chatLogs.delete(roomCode);
   runAttemptsMap.delete(roomCode);
+  matchStartedAtMap.delete(roomCode);
 }
 
 /** รีเซ็ตประวัติข้อความและคำสั่งในห้องสำหรับเริ่มเกมรอบใหม่ */
 export function reinitChatLog(roomCode: string) {
   chatLogs.set(roomCode, []);
   runAttemptsMap.set(roomCode, []);
+  matchStartedAtMap.set(roomCode, new Date().toISOString());
 }
 
 /** นับจำนวนรอบที่กดรันคำสั่งทั้งหมดในห้อง */

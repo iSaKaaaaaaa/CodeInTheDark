@@ -7,6 +7,32 @@ const rooms = new Map<string, Set<string>>();
 // แผนที่เก็บข้อมูล UserInfo ของแต่ละการเชื่อมต่อ (socketId -> UserInfo)
 const users = new Map<string, UserInfo>();
 
+/** สแนปช็อตสถานะเกมล่าสุดของห้องสำหรับกู้คืนเมื่อผู้เล่นกด F5 / Rejoin */
+export interface LiveMatchSnapshot {
+  playerX: number;
+  playerY: number;
+  direction: "up" | "right" | "down" | "left";
+  blocksLeft: number;
+  availableQuota: number;
+  dungeonTimeLeft: number;
+  swapTimeLeft: number;
+  hostCurrentRole: "driver" | "navigator";
+  workspaceXml: string;
+  isWin: boolean;
+  isLose: boolean;
+  loseReason: "blocks" | "time" | null;
+  executionError: string | null;
+}
+
+export interface DisconnectedSlot {
+  key: string;
+  isHost: boolean;
+  username: string;
+  authUserId?: string;
+  role: string;
+  timer: NodeJS.Timeout;
+}
+
 /**
  * ข้อมูลสถานะและสิทธิ์ของห้อง:
  *  - ค่าเริ่มต้นทุกห้องเป็น Private (ต้องใช้รหัส 6 หลักในการเข้าร่วม)
@@ -19,12 +45,15 @@ export interface RoomMeta {
   hostUserId?: string;
   isPublic: boolean;
   started: boolean;
+  inStageSelect: boolean;
   matchEnded: boolean;
   settings: RoomSettings;
   hostClearedStages: string[];
   hostIsAdmin: boolean;
   stagePrepOpen: boolean;
   prepReadyUsers: Set<string>;
+  liveState: LiveMatchSnapshot | null;
+  disconnectedSlots: Map<string, DisconnectedSlot>;
 }
 const roomMeta = new Map<string, RoomMeta>();
 
@@ -44,13 +73,94 @@ export function createRoomMeta(
     hostUserId,
     isPublic: false,
     started: false,
+    inStageSelect: false,
     matchEnded: false,
     settings: { ...DEFAULT_ROOM_SETTINGS },
     hostClearedStages: [],
     hostIsAdmin: false,
     stagePrepOpen: false,
     prepReadyUsers: new Set<string>(),
+    liveState: null,
+    disconnectedSlots: new Map<string, DisconnectedSlot>(),
   });
+}
+
+export function setInStageSelect(roomCode: string, inStageSelect: boolean) {
+  const meta = roomMeta.get(roomCode);
+  if (meta) meta.inStageSelect = inStageSelect;
+}
+
+export function initLiveMatchSnapshot(roomCode: string, snapshot: LiveMatchSnapshot) {
+  const meta = roomMeta.get(roomCode);
+  if (meta) meta.liveState = { ...snapshot };
+}
+
+export function updateLiveMatchSnapshot(roomCode: string, partial: Partial<LiveMatchSnapshot>) {
+  const meta = roomMeta.get(roomCode);
+  if (!meta || !meta.liveState) return;
+  meta.liveState = { ...meta.liveState, ...partial };
+}
+
+export function clearDisconnectedSlots(roomCode: string) {
+  const meta = roomMeta.get(roomCode);
+  if (!meta) return;
+  for (const slot of meta.disconnectedSlots.values()) {
+    clearTimeout(slot.timer);
+  }
+  meta.disconnectedSlots.clear();
+}
+
+export function findDisconnectedSlot(
+  roomCode: string,
+  username: string,
+  authUserId?: string
+): DisconnectedSlot | undefined {
+  const meta = roomMeta.get(roomCode);
+  if (!meta) return undefined;
+  for (const slot of meta.disconnectedSlots.values()) {
+    if (slot.authUserId) {
+      if (authUserId && slot.authUserId === authUserId) return slot;
+      // ห้าม fallback เทียบชื่อแทนบัญชีที่มี authenticatedUserId เพื่อป้องกันการแอบอ้างสิทธิ์
+      continue;
+    }
+    if (slot.username === username) return slot;
+  }
+  return undefined;
+}
+
+export function removeDisconnectedSlot(roomCode: string, key: string) {
+  const meta = roomMeta.get(roomCode);
+  if (!meta) return;
+  const slot = meta.disconnectedSlots.get(key);
+  if (slot) {
+    clearTimeout(slot.timer);
+    meta.disconnectedSlots.delete(key);
+  }
+}
+
+export function addDisconnectedSlot(roomCode: string, slot: DisconnectedSlot) {
+  const meta = roomMeta.get(roomCode);
+  if (!meta) return;
+  const existing = meta.disconnectedSlots.get(slot.key);
+  if (existing) clearTimeout(existing.timer);
+  meta.disconnectedSlots.set(slot.key, slot);
+}
+
+export function setRoomHostSocket(roomCode: string, socketId: string) {
+  const meta = roomMeta.get(roomCode);
+  if (meta) meta.hostSocketId = socketId;
+}
+
+export function destroyRoomCompletely(roomCode: string) {
+  clearDisconnectedSlots(roomCode);
+  const roomUsers = rooms.get(roomCode);
+  if (roomUsers) {
+    for (const sid of Array.from(roomUsers)) {
+      users.delete(sid);
+    }
+    rooms.delete(roomCode);
+  }
+  roomMeta.delete(roomCode);
 }
 
 /** อัปเดตสถานะการเปิดหน้า Stage Prep ของห้อง */
@@ -99,12 +209,6 @@ export function getRoomMeta(roomCode: string) {
 export function isRoomHost(roomCode: string, socketId: string): boolean {
   const meta = roomMeta.get(roomCode);
   return !!meta && meta.hostSocketId === socketId;
-}
-
-/** ดึงค่าตั้งค่าการเล่นของห้อง */
-export function getRoomSettings(roomCode: string): RoomSettings | null {
-  const meta = roomMeta.get(roomCode);
-  return meta ? { ...meta.settings } : null;
 }
 
 /** อัปเดตค่าตั้งค่าห้องบางส่วนและคืนค่าใหม่ */
@@ -176,21 +280,32 @@ export function setRoomStarted(roomCode: string, started: boolean) {
   if (meta) meta.started = started;
 }
 
-/** ตรวจสอบว่าห้องมีผู้เล่นเต็มแล้วหรือไม่ */
+/** ตรวจสอบว่าห้องมีผู้เล่นเต็มแล้วหรือไม่ (นับรวมผู้เล่นที่กำลังรอ Rejoin ชั่วคราวด้วย) */
 export function isRoomFull(roomCode: string) {
-  return (rooms.get(roomCode)?.size ?? 0) >= MAX_PLAYERS_PER_ROOM;
+  const activeCount = rooms.get(roomCode)?.size ?? 0;
+  const reservedCount = roomMeta.get(roomCode)?.disconnectedSlots.size ?? 0;
+  return activeCount + reservedCount >= MAX_PLAYERS_PER_ROOM;
 }
 
 /** ดึงรายชื่อห้องสาธารณะที่ยังว่างและยังไม่เริ่มเกม */
 export function getPublicRooms() {
   const list: { code: string; host: string; players: number }[] = [];
   for (const [code, meta] of roomMeta) {
-    const players = rooms.get(code)?.size ?? 0;
-    if (meta.isPublic && !meta.started && players >= 1 && players < MAX_PLAYERS_PER_ROOM) {
+    const players = (rooms.get(code)?.size ?? 0) + meta.disconnectedSlots.size;
+    if (meta.isPublic && !meta.started && !meta.inStageSelect && players >= 1 && players < MAX_PLAYERS_PER_ROOM) {
       list.push({ code, host: meta.hostName, players });
     }
   }
   return list;
+}
+
+/** ถอด Socket ออกจาก Map ชั่วคราวโดยยังไม่ทำลายห้อง (สำหรับ Grace-Period Rejoin) */
+export function detachSocketOnly(socketId: string): UserInfo | null {
+  const user = users.get(socketId);
+  if (!user) return null;
+  rooms.get(user.roomCode)?.delete(socketId);
+  users.delete(socketId);
+  return user;
 }
 
 /** บันทึกผู้ใช้เข้าห้องในระบบ Memory Map */
@@ -211,6 +326,7 @@ export function removeUserFromRoom(socketId: string) {
   if (roomUsers) {
     roomUsers.delete(socketId);
     if (roomUsers.size === 0) {
+      clearDisconnectedSlots(user.roomCode);
       rooms.delete(user.roomCode);
       roomMeta.delete(user.roomCode);
     }
@@ -242,13 +358,6 @@ export function getPlayerNamesInRoom(roomCode: string): string[] {
     .map((id) => users.get(id))
     .filter(Boolean)
     .map((u) => u!.username);
-}
-
-/** ดึงรายการ UserInfo ทั้งหมดในห้อง */
-export function getUserListForRoom(roomCode: string) {
-  const roomUserIds = rooms.get(roomCode);
-  if (!roomUserIds) return [];
-  return Array.from(roomUserIds).map((id) => users.get(id));
 }
 
 /** ตรวจสอบว่าห้องว่างหรือไม่ */

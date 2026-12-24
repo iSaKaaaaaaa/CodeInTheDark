@@ -10,6 +10,8 @@ export interface GeneratedMap {
   isTutorial: boolean;
   fogRadius: number;
   maxBlocks: number;
+  optimalBlocks: number;
+  star2Blocks: number;
   dungeonTime: number;
   swapTime: number;
   lives: number;
@@ -295,7 +297,8 @@ function findDetourPath(
   walkable: Set<string>,
   shortestPath: Set<string>,
   excludedFromBlocking: Set<string>,
-  rng: SeededRandom
+  rng: SeededRandom,
+  maxStepsAllowed?: number
 ): Set<string> | null {
   const internalShortestTiles = Array.from(shortestPath).filter(
     (k) => !excludedFromBlocking.has(k)
@@ -311,6 +314,10 @@ function findDetourPath(
     walkableWithoutTile.delete(blockedTile);
     const candidate = findShortestPath(start, goal, walkableWithoutTile);
     if (candidate.size > 0) {
+      const candidateSteps = candidate.size - 1;
+      if (maxStepsAllowed !== undefined && candidateSteps > maxStepsAllowed) {
+        continue;
+      }
       let shortcutCount = 0;
       for (const k of shortestPath) {
         if (!candidate.has(k) && !excludedFromBlocking.has(k)) {
@@ -360,10 +367,38 @@ interface InternalMapOptions {
 }
 
 function buildGeneratedMap(options: InternalMapOptions): GeneratedMap {
+  const { seed, maxBlocks } = options;
+
+  // บังคับให้เหลือบล็อกสำรองอย่างน้อย 1/3 ของระยะสั้นสุด และเหลือพื้นที่ให้เก็บ 3 ดาวได้ (star2Blocks = maxBlocks - 10)
+  const baseStar2Limit = Math.max(1, maxBlocks - 10);
+  let maxAllowedOptimal = Math.max(1, Math.min(Math.floor((maxBlocks * 3) / 4), baseStar2Limit - 4));
+  while (maxAllowedOptimal > 1 && maxAllowedOptimal + Math.ceil(maxAllowedOptimal / 3) > maxBlocks) {
+    maxAllowedOptimal--;
+  }
+
+  const initialSeed = seed !== undefined ? seed : 1 + Math.floor(Math.random() * 999999);
+  const maxSeedAttempts = 32;
+
+  for (let attempt = 0; attempt < maxSeedAttempts; attempt++) {
+    const resolvedSeed = attempt === 0 ? initialSeed : initialSeed + attempt * 7919;
+    const built = buildSingleCandidateMap(options, resolvedSeed, maxAllowedOptimal, baseStar2Limit);
+    if (built.optimalBlocks <= maxAllowedOptimal || attempt === maxSeedAttempts - 1) {
+      return built;
+    }
+  }
+
+  return buildSingleCandidateMap(options, initialSeed, maxAllowedOptimal, baseStar2Limit);
+}
+
+function buildSingleCandidateMap(
+  options: InternalMapOptions,
+  resolvedSeed: number,
+  maxAllowedOptimal: number,
+  baseStar2Limit: number
+): GeneratedMap {
   const {
     physicalWidth,
     physicalHeight,
-    seed,
     stageId,
     part,
     playableSize,
@@ -382,7 +417,6 @@ function buildGeneratedMap(options: InternalMapOptions): GeneratedMap {
     lives,
   } = options;
 
-  const resolvedSeed = seed !== undefined ? seed : Math.floor(Math.random() * 1000000);
   const rng = new SeededRandom(resolvedSeed);
 
   const logicalWidth = Math.floor((physicalWidth - 1) / 2);
@@ -458,7 +492,8 @@ function buildGeneratedMap(options: InternalMapOptions): GeneratedMap {
         walkable,
         shortestPath,
         excludedTiles,
-        rng
+        rng,
+        maxAllowedOptimal
       );
       if (detourPath && detourPath.size > 0) {
         guaranteedSafePath = detourPath;
@@ -476,12 +511,25 @@ function buildGeneratedMap(options: InternalMapOptions): GeneratedMap {
         !excludedTiles.has(k)
     );
 
-    const orderedCandidates = [
-      ...shuffle(prioritizedShortcutCells, rng),
-      ...shuffle(remainingSafeCandidates, rng),
-    ];
+    const parseCoordKey = (key: string): [number, number] => {
+      const [kx, ky] = key.split(",").map(Number);
+      return [kx, ky];
+    };
+    const manhattan = (a: string, b: string): number => {
+      const [ax, ay] = parseCoordKey(a);
+      const [bx, by] = parseCoordKey(b);
+      return Math.abs(ax - bx) + Math.abs(ay - by);
+    };
+    const walkableDegree = (key: string): number => {
+      const [kx, ky] = parseCoordKey(key);
+      let deg = 0;
+      for (const [dx, dy] of dirs) {
+        if (walkable.has(toKey(kx + dx, ky + dy))) deg++;
+      }
+      return deg;
+    };
 
-    // สร้างรายการชนิดสิ่งกีดขวางแบบสลับกันเพื่อไม่ให้ชนิดใดชนิดหนึ่งกระจุกตัวบนทางลัดทั้งหมด
+    // สร้างรายการชนิดสิ่งกีดขวางแบบสลับกันเพื่อไม่ให้ชนิดใดชนิดหนึ่งกระจุกตัว
     const hazardTypes: ("T" | "R" | "S")[] = [];
     let tRem = numTraps;
     let rRem = numRocks;
@@ -501,11 +549,56 @@ function buildGeneratedMap(options: InternalMapOptions): GeneratedMap {
       }
     }
 
-    const countToPlace = Math.min(hazardTypes.length, orderedCandidates.length);
-    const selectedCoords = orderedCandidates.slice(0, countToPlace);
-    const selectedTypes = shuffle(hazardTypes.slice(0, countToPlace), rng);
+    const totalAvailable = prioritizedShortcutCells.length + remainingSafeCandidates.length;
+    const countToPlace = Math.min(hazardTypes.length, totalAvailable);
 
-    for (let i = 0; i < countToPlace; i++) {
+    // เลือกพิกัดวางสิ่งกีดขวางให้กระจายตัวทั่วแผนที่ (ไม่กระจุกในแนวเดียว):
+    // 1) วางเฝ้าทางลัดหลักสูงสุด 1–2 จุดที่ห่างกัน >= 3 ช่อง
+    // 2) กระจายจุดที่เหลือไปยังทางผ่าน/ทางแยกอื่นๆ ทั่วแมพด้วยระยะห่างขั้นต่ำ (ลดหลั่นจาก >=4 -> 3 -> 2 -> 1)
+    const selectedCoords: string[] = [];
+    const selectedSet = new Set<string>();
+    const minDistanceToSelected = (key: string): number => {
+      if (selectedCoords.length === 0) return Infinity;
+      let best = Infinity;
+      for (const s of selectedCoords) {
+        const d = manhattan(key, s);
+        if (d < best) best = d;
+      }
+      return best;
+    };
+
+    const pickWithSpacing = (pool: string[], limit: number, minDistOrder: number[]) => {
+      const shuffled = shuffle(pool, rng);
+      for (const minDist of minDistOrder) {
+        if (selectedCoords.length >= limit) break;
+        for (const cand of shuffled) {
+          if (selectedCoords.length >= limit) break;
+          if (selectedSet.has(cand)) continue;
+          if (minDistanceToSelected(cand) >= minDist) {
+            selectedCoords.push(cand);
+            selectedSet.add(cand);
+          }
+        }
+      }
+    };
+
+    const shortcutCap = Math.min(countToPlace, countToPlace <= 2 ? 1 : 2);
+    pickWithSpacing(prioritizedShortcutCells, shortcutCap, [4, 3]);
+
+    // แยกช่องทางเดินผ่าน/ทางแยก (degree >= 2) ก่อนทางตัน เพื่อให้อุปสรรคอยู่บนเส้นทางเดินจริงทั่วแผนที่
+    const corridorCandidates = remainingSafeCandidates.filter((k) => walkableDegree(k) >= 2);
+    const deadEndCandidates = remainingSafeCandidates.filter((k) => walkableDegree(k) < 2);
+
+    pickWithSpacing(corridorCandidates, countToPlace, [4, 3]);
+    pickWithSpacing(deadEndCandidates, countToPlace, [4, 3]);
+    pickWithSpacing(corridorCandidates, countToPlace, [2, 1]);
+    pickWithSpacing(remainingSafeCandidates, countToPlace, [2, 1]);
+    pickWithSpacing(prioritizedShortcutCells, countToPlace, [2, 1]);
+
+    const finalCount = Math.min(selectedCoords.length, hazardTypes.length);
+    const selectedTypes = shuffle(hazardTypes.slice(0, finalCount), rng);
+
+    for (let i = 0; i < finalCount; i++) {
       const coordKey = selectedCoords[i];
       const hType = selectedTypes[i];
       if (hType === "T") trapsKeys.push(coordKey);
@@ -520,9 +613,14 @@ function buildGeneratedMap(options: InternalMapOptions): GeneratedMap {
   for (const k of rocksKeys) walkableWithoutObstacles.delete(k);
   for (const k of spikesKeys) walkableWithoutObstacles.delete(k);
 
-  if (findShortestPath(startPhysical, goalPhysical, walkableWithoutObstacles).size === 0) {
+  const safePath = findShortestPath(startPhysical, goalPhysical, walkableWithoutObstacles);
+  if (safePath.size === 0) {
     throw new Error(`Map generation invariant failed for stage ${stageId}: no trap-free path exists.`);
   }
+
+  const optimalBlocks = Math.max(1, safePath.size - 1);
+  // เกณฑ์ 2 ดาวของด่าน = maxBlocks - 10
+  const star2Blocks = baseStar2Limit;
 
   const keyToCoord = (key: string) => {
     const [x, y] = key.split(",").map(Number);
@@ -573,6 +671,8 @@ function buildGeneratedMap(options: InternalMapOptions): GeneratedMap {
     isTutorial,
     fogRadius,
     maxBlocks,
+    optimalBlocks,
+    star2Blocks,
     dungeonTime,
     swapTime,
     lives,
@@ -586,42 +686,6 @@ function buildGeneratedMap(options: InternalMapOptions): GeneratedMap {
     start: startPhysical,
     goal: goalPhysical,
   };
-}
-
-/**
- * ฟังก์ชันหลักในการสร้างแผนที่เขาวงกตแบบ Backwards-Compatible:
- * 1. คำนวณ Logical Grid และขยายเป็น Physical Grid
- * 2. สุ่มสร้างเส้นทางเขาวงกตและหาตำแหน่ง Goal ที่เหมาะสม
- * 3. หาเส้นทางที่สั้นที่สุด (Optimal Path) เพื่อสงวนไว้เป็นทางเดินที่ปลอดภัย
- * 4. สุ่มวางสิ่งกีดขวาง (หลุมพราง, หิน, หนาม) ในเส้นทางแยกหรือทางตัน
- * 5. ประกอบตารางสตริงและรวบรวมพิกัดอุปสรรคทั้งหมด
- */
-export function generateMap(
-  physicalWidth: number,
-  physicalHeight: number,
-  seed?: number
-): GeneratedMap {
-  return buildGeneratedMap({
-    physicalWidth,
-    physicalHeight,
-    seed,
-    stageId: "custom",
-    part: 0,
-    playableSize: Math.max(1, physicalWidth - 2),
-    isTutorial: false,
-    newestProbability: 0.65,
-    braidRatio: 0,
-    goalDistRange: [12, 15],
-    trapsEnabled: true,
-    numTraps: 3,
-    numRocks: 3,
-    numSpikes: 3,
-    maxBlocks: 50,
-    dungeonTime: 300,
-    swapTime: 120,
-    fogRadius: 5,
-    lives: 2,
-  });
 }
 
 /** สร้างแผนที่เขาวงกตตามสเปกของด่าน (StageConfig) */
